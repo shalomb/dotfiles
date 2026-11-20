@@ -236,7 +236,22 @@ export function isGoalStorePath(path: string): boolean {
 const GOAL_STORE_IN_COMMAND = /agent-skills\/todos\/[^\s'"]*\/goals\b/;
 /** The private ref of ADR-010: any command or path naming it is blocked for the agent, reads included. */
 const GOAL_REF = /refs\/goals\//;
-const SHELL_WRITE = /(?:^|[\s;&|(])(?:tee|sed\s+-\S*i|sd|mv|cp|rm|truncate|install|dd|ln|perl|python3?|node|bun)\b/;
+const READ_ONLY = new Set(["cat", "bat", "less", "head", "tail", "wc", "rg", "grep", "ls", "eza", "fd", "stat", "file", "jq", "yq", "diff", "test", "[", "echo", "printf", "true", "cd", "pwd"]);
+const GIT_READ_ONLY = new Set(["log", "show", "diff", "status", "cat-file", "rev-parse"]);
+
+/** Fail closed: a simple command is read-only only if its first word is allowlisted (git: only read subcommands). */
+function simpleCommandIsReadOnly(simple: string): boolean {
+	const words = simple.trim().split(/\s+/).filter(Boolean);
+	while (words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0]!)) words.shift();
+	if (!words.length) return true;
+	const name = words[0]!.replace(/^\\/, "").replace(/^.*\//, "");
+	if (name === "git") {
+		let i = 1;
+		while (i < words.length && words[i]!.startsWith("-")) i += words[i] === "-C" || words[i] === "-c" ? 2 : 1;
+		return GIT_READ_ONLY.has(words[i] ?? "");
+	}
+	return READ_ONLY.has(name);
+}
 /** Every redirect target in a command: `>`, `>>`, `>|`, `&>`, `>&file`, optionally fd-prefixed, with optional space. */
 const REDIRECT_TARGET = /(?:\d*|&)>>?[|&]?\s*([^\s;&|)]+)/g;
 /** Redirects that cannot write a file: to /dev/null, or an fd dup like 2>&1 or >&2. */
@@ -259,7 +274,7 @@ export function agentWouldWriteGoalStore(toolName: string, input: { path?: strin
 			// Fail closed: a relative or variable ($PWD, $(pwd)) target may land in the store after a cd/pushd/-C into it.
 			if (GOAL_STORE_IN_COMMAND.test(target) || !/^[/~&]/.test(target)) return true;
 		}
-		return SHELL_WRITE.test(cleaned);
+		return !cleaned.split(/&&|\|\||[;|\n`]|\$\(/).every(simpleCommandIsReadOnly);
 	}
 	return false;
 }
