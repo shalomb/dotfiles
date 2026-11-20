@@ -69,3 +69,24 @@ export async function replayHop(hop: Hop, run: Run): Promise<Verdict> {
 	if (hop.road === "city" && hop.gate !== "drive_gate pass") return { ok: false, reason: "missing-gate" };
 	return { ok: true };
 }
+
+export interface HopCoverage { sha: string; serves: string; gated: boolean; verdict?: string }
+
+export function gateCoverage(hops: { sha: string; serves: string }[], gateLog: string): HopCoverage[] {
+	const recs: { head: string; verdict: string }[] = [];
+	for (const line of gateLog.split("\n")) {
+		if (!line.trim()) continue;
+		try {
+			const o = JSON.parse(line);
+			if (o?.event === "drive_gate" && typeof o.head === "string" && o.head && typeof o.verdict === "string") {
+				recs.push({ head: o.head, verdict: o.verdict });
+			}
+		} catch {}
+	}
+	return hops.map((h) => {
+		const m = recs.find((r) => r.verdict !== "reject" && (h.sha.startsWith(r.head) || r.head.startsWith(h.sha)));
+		return m ? { ...h, gated: true, verdict: m.verdict } : { ...h, gated: false };
+	});
+}
+
+export const ungated = (cov: HopCoverage[]): HopCoverage[] => cov.filter((c) => !c.gated);

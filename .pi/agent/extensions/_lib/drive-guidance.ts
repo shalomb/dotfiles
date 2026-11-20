@@ -18,3 +18,10 @@ export function limitReceipt(agent: string, limits: Limits, hit: "timeout" | "tu
     ? `timed out: ${agent} exceeded ${limits.timeoutMs}ms limit after ${elapsedMs}ms`
     : `turn cap: ${agent} exceeded ${limits.maxTurns} turns limit after ${elapsedMs}ms`;
 }
+
+export const VERIFY_SCHEDULE: readonly { when: string; who: string; what: string }[] = [
+	{ when: "every commit", who: "drive_gate (mechanical)", what: "gate each commit, solo work included" },
+	{ when: "every gate warn and every key result closed", who: "executing Verifier, different model", what: "review before the next hop" },
+	{ when: "arrival", who: "replay + Verifier", what: "replay with gate coverage; Verifier over the leg" },
+	{ when: "every stop", who: "human", what: "findings logged" },
+];
