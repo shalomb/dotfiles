@@ -127,3 +127,29 @@ test("@KR-2.3 n.md is short, points at drive-rules.md and repeats no hard stop",
   expect(n).toContain("drive-rules.md");
   for (const s of hardStops()) expect(n).not.toContain(s);
 });
+
+// ---- @KR-2.4 executor rule: self or delegate, by measured size and context ----
+import { SELF_WORK_IS_GATED, chooseExecutor } from "./drive-guidance";
+const small = { files: 2, lines: 20, toolCalls: 5, contextPct: 29, parallel: false, risky: false };
+
+test("@KR-2.4 executor: work at every boundary value stays with the driver", () => {
+  expect(chooseExecutor(small)).toBe("self");
+  expect(chooseExecutor({ ...small, files: 0, lines: 0, toolCalls: 0, contextPct: 0 })).toBe("self");
+});
+
+test("@KR-2.4 executor: each threshold flips to delegate just past its boundary", () => {
+  expect(chooseExecutor({ ...small, files: 3 })).toBe("delegate");
+  expect(chooseExecutor({ ...small, lines: 21 })).toBe("delegate");
+  expect(chooseExecutor({ ...small, toolCalls: 6 })).toBe("delegate");
+  expect(chooseExecutor({ ...small, contextPct: 30 })).toBe("delegate");
+  expect(chooseExecutor({ ...small, parallel: true })).toBe("delegate");
+  expect(chooseExecutor({ ...small, risky: true })).toBe("delegate");
+});
+
+test("@KR-2.4 executor: self-done work is gated and drive-rules.md says drive_gate runs on it", () => {
+  expect(SELF_WORK_IS_GATED).toBe(true);
+  const r = rulesText();
+  expect(r).toMatch(/Self-done work is gated exactly like a Builder's/);
+  expect(r).toMatch(/self-done work, runs `drive_gate`/);
+  expect(r).toContain("SELF_WORK_IS_GATED");
+});
