@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { classifyRoad, parseHopCommit, replayHop } from "./replay";
+import { classifyRoad, gateCoverage, parseHopCommit, replayHop, ungated } from "./replay";
+import { VERIFY_SCHEDULE } from "./drive-guidance";
 import type { GateInput } from "./drive-gate";
 
 const CHECK = "bun test ./.pi/agent/extensions/_lib/kr.test.ts";
@@ -161,5 +162,35 @@ describe("road audit: base..head is checked after the commit", () => {
 	});
 	test("without a changed list the audit falls back to the old rules", async () => {
 		expect(await replayHop(motorway, { exitAtBase: 1, exitAtHead: 0, linesChanged: 5, touchedPaths: ["a.ts"] })).toEqual({ ok: true });
+	});
+});
+
+describe("gate coverage", () => {
+	const gl = (...r: object[]) => r.map((x) => JSON.stringify({ event: "drive_gate", ...x })).join("\n");
+	const hop = { sha: "c1937f6aaa", serves: "KR-3.6" };
+	test("@KR-3.6 gated hop", () => {
+		const r = gateCoverage([hop], gl({ head: "c1937f6aaa", verdict: "pass" }));
+		expect(r[0].gated).toBe(true);
+		expect(r[0].verdict).toBe("pass");
+	});
+	test("@KR-3.6 hop with no record is ungated", () => {
+		const r = gateCoverage([hop], gl({ head: "deadbee", verdict: "pass" }));
+		expect(ungated(r).map((h) => h.sha)).toEqual([hop.sha]);
+	});
+	test("@KR-3.6 rejected-only record does not count", () => {
+		expect(gateCoverage([hop], gl({ head: "c1937f6aaa", verdict: "reject" }))[0].gated).toBe(false);
+	});
+	test("@KR-3.6 short-sha prefix match", () => {
+		expect(gateCoverage([hop], gl({ head: "c1937f6", verdict: "warn" }))[0].gated).toBe(true);
+	});
+	test("@KR-3.6 malformed lines ignored", () => {
+		const log = `\nnot json\n{"event":"other","head":"c1937f6","verdict":"pass"}\n${gl({ head: "c1937f6", verdict: "pass" })}`;
+		expect(gateCoverage([hop], log)[0].gated).toBe(true);
+		expect(gateCoverage([hop], "garbage\n\n")[0].gated).toBe(false);
+	});
+	test("@KR-3.6 VERIFY_SCHEDULE covers commit, warn, arrival and stop", () => {
+		const w = VERIFY_SCHEDULE.map((s) => s.when).join("|");
+		for (const k of ["commit", "warn", "arrival", "stop"]) expect(w).toContain(k);
+		expect(VERIFY_SCHEDULE.length).toBe(4);
 	});
 });
