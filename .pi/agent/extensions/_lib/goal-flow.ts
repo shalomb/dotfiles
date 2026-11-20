@@ -377,10 +377,12 @@ const LOCK_PREFIX = "Lock · Outcome Check: ";
 async function askLockWithOutcomeCheck(d: Deps, g: Goal, body: string): Promise<string[] | undefined> {
 	const plan = lockPlan(g.doneCheck);
 	if (plan.mode === "confirm") {
-		const picked = await d.ui.select(`Lock ${g.id}? Outcome Check: ${plan.label}\n${body}`, ["Lock", "Cancel"]);
-		return picked === "Lock" ? [plan.default] : undefined;
+		const lock = plan.warning ? "Lock anyway" : "Lock";
+		const warn = plan.warning ? `WARNING: ${plan.warning}\n` : "";
+		const picked = await d.ui.select(`Lock ${g.id}? Outcome Check: ${plan.label}\n${warn}${body}`, [lock, "Cancel"]);
+		return picked === lock ? [plan.default] : undefined;
 	}
-	const picked = await d.ui.select(`Lock ${g.id}? Pick the Outcome Check (tests the outcome from outside).\n${body}`, [...plan.options.map((o) => LOCK_PREFIX + o.label), "Cancel"]);
+	const picked = await d.ui.select(`Lock ${g.id}? Pick the Outcome Check (tests the outcome from outside).\n${plan.warning ? `WARNING: ${plan.warning}\n` : ""}${body}`, [...plan.options.map((o) => LOCK_PREFIX + o.label), "Cancel"]);
 	const hit = plan.options.find((o) => LOCK_PREFIX + o.label === picked);
 	return hit ? [hit.command] : undefined;
 }

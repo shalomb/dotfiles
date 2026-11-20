@@ -7,9 +7,24 @@
 export const LABEL_MAX = 80;
 export const MAX_CHOICES = 3;
 
-export type LockPlan =
+export type LockPlan = (
 	| { mode: "confirm"; default: string; label: string }
-	| { mode: "pick"; options: { label: string; command: string }[] };
+	| { mode: "pick"; options: { label: string; command: string }[] }
+) & { warning?: string };
+
+export const UNIT_ONLY_WARNING = "Every check is a unit-test run; none observes the outcome from outside (add a CLI, file or end-to-end check).";
+
+const UNIT_RUNNER = /^(?:timeout\s+\S+\s+)?(?:bun test|npm test|npm run test|uv run pytest|pytest|go test|cargo test|jest|vitest|make test-unit|make test-fast)(?!\S*[-\w])/;
+
+/** "unit" for a test-runner invocation; anything else observes from above the unit tier. */
+export function checkTier(command: string): "unit" | "above" {
+	return UNIT_RUNNER.test(command.trim()) ? "unit" : "above";
+}
+
+/** True when there is at least one command and all are unit-test runs. */
+export function unitOnly(commands: string[]): boolean {
+	return commands.length > 0 && commands.every((c) => checkTier(c) === "unit");
+}
 
 /** One line of at most `max` chars; long commands keep their head and tail around an ellipsis. */
 export function shorten(command: string, max = LABEL_MAX): string {
@@ -43,6 +58,11 @@ function labelled(commands: string[]): { label: string; command: string }[] {
  * Otherwise pick from at most 3: the suggestions in their order, else the commands ranked test-runners first.
  */
 export function lockPlan(check: { commands: string[]; outcomeChecks?: string[] }): LockPlan {
+	const plan = basePlan(check);
+	return unitOnly(check.commands) ? { ...plan, warning: UNIT_ONLY_WARNING } : plan;
+}
+
+function basePlan(check: { commands: string[]; outcomeChecks?: string[] }): LockPlan {
 	const commands = check.commands;
 	const suggested = (check.outcomeChecks ?? []).filter((c) => commands.includes(c));
 	const sole = commands.length === 1 ? commands[0] : suggested.length === 1 ? suggested[0] : undefined;
