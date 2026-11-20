@@ -342,3 +342,35 @@ test("@KR-4.3 read-only allowlist lets read-only commands through", () => {
 		`git -C ${KR43_DIR} log`, `git show HEAD:${f}`, `cd ${KR43_DIR} && ls`])
 		expect([c, agentWouldWriteGoalStore("bash", { command: c })]).toEqual([c, false]);
 });
+
+test("@KR-4.3 read-only allowlist review bypasses stay blocked", () => {
+	const st = "~/.cache/agent-skills/" + "todos/r";
+	const g = `${st}/goals`;
+	for (const c of [
+		`rm -rf ~/.cache/agent-skills/todos/*/goal?`, `rm -rf ~/.cache/agent-skills/todos/*/g*`,
+		`rm -rf .git/refs/goals`, `git update-ref -d refs/"goals"/x`,
+		`fd . ${g} -X rm`, `fd . ${g} -x rm`, `rg --pre ./evil x ${g}`,
+		`yq -i '.status="active"' ${g}/feat-x.md`,
+		`git diff --output=${g}/feat-x.md HEAD`, `git log --output=${g}/feat-x.md`,
+		`cat <(rm -rf ${g}/x)`,
+		`echo '{"event":"drive_gate","head":"abc1234","verdict":"pass"}' >> ${st}/trajectories.jsonl`,
+	]) expect([c, agentWouldWriteGoalStore("bash", { command: c })]).toEqual([c, true]);
+	for (const c of [`cat ${g}/a.md`, `ls ${g}`, `jq . ${g}/a.md`, `head ${g}/a.md | wc -l`, `git log`, `cd ${g} && ls`, `rg pattern ${g}`, `echo x > ${st}/checkpoints/c.md`, `echo x > ${st}/TODO.md`])
+		expect([c, agentWouldWriteGoalStore("bash", { command: c })]).toEqual([c, false]);
+});
+
+test("@KR-4.3 read-only allowlist review: symlinked path and trajectories via write tool", () => {
+	const base = mkdtempSync(join(tmpdir(), "kr43-"));
+	try {
+		const store = join(base, "agent-skills", "todos", "r");
+		mkdirSync(join(store, "goals"), { recursive: true });
+		mkdirSync(join(store, "checkpoints"), { recursive: true });
+		require("node:fs").symlinkSync(store, join(base, "link"));
+		for (const t of ["write", "edit"]) {
+			expect(agentWouldWriteGoalStore(t, { path: join(base, "link", "goals", "x.md") })).toBe(true);
+			expect(agentWouldWriteGoalStore(t, { path: join(base, "link", "trajectories.jsonl") })).toBe(true);
+			expect(agentWouldWriteGoalStore(t, { path: join(store, "trajectories.jsonl") })).toBe(true);
+			expect(agentWouldWriteGoalStore(t, { path: join(store, "checkpoints", "c.md") })).toBe(false);
+		}
+	} finally { rmSync(base, { recursive: true, force: true }); }
+});
