@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { appendFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { hopEvent, logHop, readHops, summarize } from "./telemetry";
+import { hopEvent, logHop, readHops, stopReport, summarize } from "./telemetry";
 
 let tmp: string;
 let store: string;
@@ -83,5 +83,42 @@ describe("@KR-5.1 summarize", () => {
 	test("@KR-5.1 empty input", () => {
 		// Scenario: An empty log summarizes to nothing
 		expect(summarize([])).toEqual({});
+	});
+});
+
+describe("@KR-5.2 cost", () => {
+	const cli = (...a: string[]) => Bun.spawnSync(["bun", join(import.meta.dir, "telemetry.ts"), ...a]);
+	test("@KR-5.2 cost interventions are logged and summed", () => {
+		logHop(store, hopEvent({ ...ok, interventions: 2 }));
+		logHop(store, hopEvent({ ...ok, interventions: 1 }));
+		expect(readHops(store)[0].interventions).toBe(2);
+		expect(summarize(readHops(store))["KR-5.1"].interventions).toBe(3);
+	});
+	test("@KR-5.2 cost old lines without interventions count 0", () => {
+		mkdirSync(store, { recursive: true });
+		writeFileSync(file(), `${JSON.stringify({ event: "hop", ...ok })}\n`);
+		expect(summarize(readHops(store))["KR-5.1"].interventions).toBe(0);
+	});
+	test("@KR-5.2 cost bad intervention values become 0", () => {
+		for (const v of [-1, Number.NaN, Number.POSITIVE_INFINITY]) expect(hopEvent({ ...ok, interventions: v }).interventions).toBe(0);
+	});
+	test("@KR-5.2 cost stopReport lists key results and total", () => {
+		const evs = [
+			hopEvent({ ...ok, kr: "KR-2.1", tokens: 41200, ms: 372000, interventions: 1 }),
+			hopEvent({ ...ok, kr: "KR-1.1", moved: false, tokens: 800, ms: 5000 }),
+		];
+		expect(stopReport(summarize(evs)).split("\n")).toEqual([
+			"KR-1.1  hops 1  moved 0  tokens 800  time 5s  interventions 0",
+			"KR-2.1  hops 1  moved 1  tokens 41.2k  time 6m12s  interventions 1",
+			"total  hops 2  moved 1  tokens 42.0k  time 6m17s  interventions 1",
+		]);
+		expect(stopReport({})).toBe("no hops logged");
+	});
+	test("@KR-5.2 cost CLI prints the report, exits 2 without arg", () => {
+		logHop(store, hopEvent(ok));
+		const r = cli(store);
+		expect(r.exitCode).toBe(0);
+		expect(r.stdout.toString()).toContain("KR-5.1  hops 1");
+		expect(cli().exitCode).toBe(2);
 	});
 });
