@@ -1173,3 +1173,28 @@ test("/drive primes a high-agency orchestrator with bounded autonomy", async () 
 	expect(p).toMatch(/pre-mortem/);
 	expect(p).toMatch(/goal_propose/);
 });
+
+// Scenario: a goal cannot be locked on unit-tier checks alone without a warning
+test("a unit-only goal shows the warning and Lock anyway, not plain Lock, above the unit tier @KR-1.2", async () => {
+	const d = await draftWithCheck(["bun test ./nope.test.ts"]);
+	pick = 0;
+	await lockGoal(d);
+	expect(selects[0].options).toEqual(["Lock anyway", "Cancel"]);
+	expect(selects[0].title).toContain("none observes the outcome from outside");
+	expect(loadGoal(store, "feat/export")).toMatchObject({ status: "active" });
+});
+
+test("cancelling the unit-only warning locks nothing above the unit tier @KR-1.2", async () => {
+	const d = await draftWithCheck(["bun test ./nope.test.ts"]);
+	pick = 1;
+	await lockGoal(d);
+	expect(loadGoal(store, "feat/export")).toMatchObject({ status: "draft" });
+});
+
+test("a goal with one non-unit command shows plain Lock above the unit tier @KR-1.2", async () => {
+	const d = await draftWithCheck(["test -f export.csv"]);
+	pick = 0;
+	await lockGoal(d);
+	expect(selects[0].options).toEqual(["Lock", "Cancel"]);
+	expect(selects[0].title).not.toContain("none observes");
+});
