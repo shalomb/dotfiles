@@ -327,3 +327,18 @@ test("agentWouldWriteGoalStore allows reads redirected away and blocks only real
 		`python3 -c "open('${s}','w')"`, `node -e "x" ${s}`, `bun -e "x" ${s}`, `perl -e 'x' ${s}`, "git show refs/goals/x",
 	]) expect([bad, blocked(bad)]).toEqual([bad, true]);
 });
+
+const KR43_DIR = "/home/u/.cache/agent-skills/todos/r/" + "goals";
+test("@KR-4.3 read-only allowlist blocks write verbs the denylist missed", () => {
+	const f = `${KR43_DIR}/b.md`;
+	for (const c of [`/bin/rm ${f}`, `\\rm ${f}`, `touch ${f}`, `chmod 600 ${f}`, `env rm ${f}`, `command rm ${f}`,
+		`ls ${KR43_DIR} | xargs rm`, `find ${KR43_DIR} -delete`, `cd ${KR43_DIR} && git commit -am x`, `cd ${KR43_DIR} && git checkout .`])
+		expect([c, agentWouldWriteGoalStore("bash", { command: c })]).toEqual([c, true]);
+});
+
+test("@KR-4.3 read-only allowlist lets read-only commands through", () => {
+	const f = `${KR43_DIR}/b.md`;
+	for (const c of [`cat ${f}`, `rg x ${KR43_DIR}`, `ls ${KR43_DIR}`, `jq . ${f}`, `head ${f} | wc -l`,
+		`git -C ${KR43_DIR} log`, `git show HEAD:${f}`, `cd ${KR43_DIR} && ls`])
+		expect([c, agentWouldWriteGoalStore("bash", { command: c })]).toEqual([c, false]);
+});
