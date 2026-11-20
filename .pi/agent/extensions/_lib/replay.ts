@@ -60,7 +60,7 @@ export function classifyRoad(d: { linesChanged: number; touchedPaths: string[]; 
 }
 
 export async function replayHop(hop: Hop, run: Run): Promise<Verdict> {
-	if (run.exitAtBase === 126 || run.exitAtBase === 127) return { ok: false, reason: "blocked-at-base" };
+	if (run.exitAtBase === 126 || run.exitAtBase === 127 || run.exitAtBase === 124 || run.exitAtBase >= 128) return { ok: false, reason: "blocked-at-base" };
 	if (run.exitAtBase === 0) return { ok: false, reason: "green-at-base" };
 	if (run.exitAtHead !== 0) return { ok: false, reason: "red-at-head" };
 	if (run.changed) {
@@ -87,7 +87,7 @@ export function gateCoverage(hops: { sha: string; serves: string }[], gateLog: s
 		} catch {}
 	}
 	return hops.map((h) => {
-		const m = recs.find((r) => r.verdict !== "reject" && (h.sha.startsWith(r.head) || r.head.startsWith(h.sha)));
+		const m = recs.find((r) => (r.verdict === "pass" || r.verdict === "warn") && h.sha.length >= 7 && r.head.length >= 7 && h.sha.startsWith(r.head));
 		return m ? { ...h, gated: true, verdict: m.verdict } : { ...h, gated: false };
 	});
 }
