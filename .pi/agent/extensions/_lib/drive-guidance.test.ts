@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { readdirSync, readFileSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { launchLimits, limitReceipt } from "./drive-guidance";
 
@@ -36,4 +36,91 @@ test("time-box: limitReceipt names agent and limit with prefix", () => {
   expect(b.startsWith("turn cap:")).toBe(true);
   expect(b).toContain("lean-worker");
   expect(b).toContain(String(l.maxTurns));
+});
+
+// ---- @KR-2.3 one rules file, sent only when needed ----
+import { execFile, execFileSync } from "node:child_process";
+import { mkdtempSync, realpathSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { hopMessage, rulesHash } from "./drive-guidance";
+import { driveGoal, lockGoal, proposeFromAgent, startGoal, type Deps } from "./goal-flow.ts";
+import type { Exec } from "./goal-io.ts";
+
+const rulesPath = join(import.meta.dir, "../../drive-rules.md");
+const nPath = join(import.meta.dir, "../../../prompts/n.md");
+const rulesText = () => readFileSync(rulesPath, "utf8");
+const hardStops = () => {
+  const sec = rulesText().split(/^## Hard stops\s*$/m)[1]?.split(/^## /m)[0] ?? "";
+  return sec.split("\n").filter((l) => l.startsWith("- ")).map((l) => l.slice(2).replaceAll("`", "").trim());
+};
+
+async function primingText(): Promise<string> {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), "driverules-")));
+  const store = join(root, ".store");
+  const g = (...a: string[]) => execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], { encoding: "utf8" }).trim();
+  g("init", "-q", "-b", "main");
+  g("commit", "-q", "--allow-empty", "-m", "init");
+  g("checkout", "-q", "-b", "feat/export");
+  const exec: Exec = (cmd, args, o) =>
+    new Promise((res) => execFile(cmd, args, { cwd: o?.cwd, timeout: o?.timeout }, (e: any, stdout, stderr) => res({ code: e ? (typeof e.code === "number" ? e.code : 1) : 0, stdout, stderr })));
+  const told: string[] = [];
+  const answers = [true];
+  const d = (): Deps => ({
+    exec, store, root, branch: "feat/export", head: g("rev-parse", "--short", "HEAD"),
+    now: () => new Date("2026-11-01T10:00:00Z"), tmpParent: root,
+    ui: { notify: () => {}, confirm: async () => answers.shift() ?? false, select: async () => undefined, input: async () => undefined },
+    tellAgent: (m) => told.push(m),
+  });
+  await startGoal(d(), "Users can export CSV");
+  await proposeFromAgent(d(), { doneCheck: { kind: "command", commands: ["test -f export.csv"] }, scopeAnchors: ["src/"] });
+  await lockGoal(d());
+  told.length = 0;
+  await driveGoal(d(), "");
+  rmSync(root, { recursive: true, force: true });
+  return told[0] ?? "";
+}
+
+test("@KR-2.3 rules file starts with '# Drive rules' and stays under 3 KB", () => {
+  expect(rulesText().startsWith("# Drive rules")).toBe(true);
+  expect(Buffer.byteLength(rulesText())).toBeLessThan(3072);
+});
+
+test("@KR-2.3 rulesHash is 12 hex chars and changes with the text", () => {
+  expect(rulesHash("a")).toMatch(/^[0-9a-f]{12}$/);
+  expect(rulesHash("a")).not.toBe(rulesHash("b"));
+});
+
+test("@KR-2.3 hopMessage sends the full rules on first hop, changed rules, or compaction", () => {
+  const rules = "# Drive rules\nbe good";
+  const base = { kr: "KR-2.3", check: "bun test x", rules };
+  for (const extra of [{}, { lastSentHash: "000000000000" }, { lastSentHash: rulesHash(rules), compacted: true }]) {
+    const m = hopMessage({ ...base, ...extra });
+    expect(m).toContain(rules);
+    expect(m).toContain("KR-2.3");
+    expect(m).toContain("bun test x");
+  }
+});
+
+test("@KR-2.3 hopMessage sends only a short hop line when the rules are unchanged", () => {
+  const rules = "# Drive rules\nbe good";
+  const h = rulesHash(rules);
+  const m = hopMessage({ kr: "KR-2.3", check: "bun test x", rules, lastSentHash: h });
+  expect(m).toBe(`/n: drive KR-2.3 — check: \`bun test x\` · rules: drive-rules@${h}`);
+  expect(m.length).toBeLessThan(300);
+  expect(m).not.toContain("be good");
+});
+
+test("@KR-2.3 every hard stop in drive-rules.md appears in the /drive priming", async () => {
+  const stops = hardStops();
+  expect(stops.length).toBeGreaterThanOrEqual(6);
+  const priming = await primingText();
+  for (const s of stops) expect(priming).toContain(s);
+  expect(priming).toContain(rulesText().trim());
+});
+
+test("@KR-2.3 n.md is short, points at drive-rules.md and repeats no hard stop", () => {
+  const n = readFileSync(nPath, "utf8");
+  expect(Buffer.byteLength(n)).toBeLessThan(1200);
+  expect(n).toContain("drive-rules.md");
+  for (const s of hardStops()) expect(n).not.toContain(s);
 });
