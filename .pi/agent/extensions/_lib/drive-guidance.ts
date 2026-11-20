@@ -41,3 +41,14 @@ export function hopMessage(a: HopArgs): string {
 	if (a.lastSentHash === hash && !a.compacted) return line;
 	return `${a.rules.trim()}\n\n${line}${a.road ? ` · road: ${a.road}` : ""}`;
 }
+
+export interface WorkSize { files: number; lines: number; toolCalls: number; contextPct: number; parallel: boolean; risky: boolean }
+
+/** Self only for small, serial, safe work while context is cheap; everything else goes to a Builder. */
+export function chooseExecutor(w: WorkSize): "self" | "delegate" {
+	const small = w.files <= 2 && w.lines <= 20 && w.toolCalls <= 5 && w.contextPct < 30;
+	return small && !w.parallel && !w.risky ? "self" : "delegate";
+}
+
+/** Work the driver does itself is gated by drive_gate exactly like a Builder's (see drive-rules.md). */
+export const SELF_WORK_IS_GATED = true;
