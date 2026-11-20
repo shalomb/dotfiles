@@ -39,3 +39,4 @@ Self-done work is gated exactly like a Builder's: every change, including self-d
 
 ## Checkpoint
 Write a Knowledge Checkpoint at each wave and before context nears 60%. Never edit a locked goal; propose with `goal_propose`.
+At each hop call `logHop` with tokens, ms and interventions; at each stop show the stop report (`bun .pi/agent/extensions/_lib/telemetry.ts <store>`).

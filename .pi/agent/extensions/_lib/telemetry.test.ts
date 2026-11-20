@@ -73,11 +73,11 @@ describe("@KR-5.1 summarize", () => {
 		const evs = [
 			hopEvent(ok),
 			hopEvent({ ...ok, moved: false, tokens: 30, ms: 600 }),
-			hopEvent({ ...ok, kr: "KR-2.3", moved: false, tokens: 5, ms: 10 }),
+			hopEvent({ ...ok, kr: "KR-2.3", moved: false, tokens: 5, ms: 10, interventions: 0 }),
 		];
 		expect(summarize(evs)).toEqual({
-			"KR-5.1": { hops: 2, moved: 1, tokens: 150, ms: 4000 },
-			"KR-2.3": { hops: 1, moved: 0, tokens: 5, ms: 10 },
+			"KR-5.1": { hops: 2, moved: 1, tokens: 150, ms: 4000, interventions: 0 },
+			"KR-2.3": { hops: 1, moved: 0, tokens: 5, ms: 10, interventions: 0 },
 		});
 	});
 	test("@KR-5.1 empty input", () => {
