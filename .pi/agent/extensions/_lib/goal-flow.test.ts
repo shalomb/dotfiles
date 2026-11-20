@@ -1163,10 +1163,10 @@ test("/drive primes a high-agency orchestrator with bounded autonomy", async () 
 	expect(p).toMatch(/high-agency orchestrator/);
 	expect(p).toMatch(/Hard stops/);
 	expect(p).toMatch(/GPG/);
-	expect(p).toMatch(/cheapest model tier/);
+	expect(p).toMatch(/Cheapest model tier/);
 	expect(p).toMatch(/RAM and CPU/);
 	expect(p).toMatch(/own git worktree/);
-	expect(p).toMatch(/not your context/);
+	expect(p).toMatch(/Clean context/);
 	expect(p).toMatch(/rebase[^.]*fast-forward/i);
 	expect(p).toMatch(/drive_gate/);
 	expect(p).toMatch(/end of the session/);

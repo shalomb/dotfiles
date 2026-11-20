@@ -1,4 +1,5 @@
 // AGENT_CONTEXT: per-agent time-box and turn cap for /drive sub-agent runs; a hit limit must yield a receipt line.
+import { createHash } from "node:crypto";
 export type Limits = { timeoutMs: number; maxTurns: number };
 
 const MIN = 60_000;
@@ -25,3 +26,18 @@ export const VERIFY_SCHEDULE: readonly { when: string; who: string; what: string
 	{ when: "arrival", who: "replay + Verifier", what: "replay with gate coverage; Verifier over the leg" },
 	{ when: "every stop", who: "human", what: "findings logged" },
 ];
+
+/** Short stable fingerprint of the rules text: sha256, first 12 hex chars. */
+export function rulesHash(text: string): string {
+	return createHash("sha256").update(text).digest("hex").slice(0, 12);
+}
+
+export interface HopArgs { kr: string; check: string; road?: string; rules: string; lastSentHash?: string; compacted?: boolean }
+
+/** Full rules plus the hop on a first hop, a changed rules file or after a compaction; otherwise only a short hop line. */
+export function hopMessage(a: HopArgs): string {
+	const hash = rulesHash(a.rules);
+	const line = `/n: drive ${a.kr} — check: \`${a.check}\` · rules: drive-rules@${hash}`;
+	if (a.lastSentHash === hash && !a.compacted) return line;
+	return `${a.rules.trim()}\n\n${line}${a.road ? ` · road: ${a.road}` : ""}`;
+}

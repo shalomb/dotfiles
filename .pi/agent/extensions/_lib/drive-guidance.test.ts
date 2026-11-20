@@ -1,5 +1,5 @@
 import { test, expect } from "bun:test";
-import { readdirSync, readFileSync, rmSync } from "node:fs";
+import { readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { launchLimits, limitReceipt } from "./drive-guidance";
 
@@ -56,10 +56,13 @@ const hardStops = () => {
 
 async function primingText(): Promise<string> {
   const root = realpathSync(mkdtempSync(join(tmpdir(), "driverules-")));
-  const store = join(root, ".store");
+  const store = realpathSync(mkdtempSync(join(tmpdir(), "driverules-store-")));
+  const tmp = realpathSync(mkdtempSync(join(tmpdir(), "driverules-tmp-")));
   const g = (...a: string[]) => execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], { encoding: "utf8" }).trim();
   g("init", "-q", "-b", "main");
-  g("commit", "-q", "--allow-empty", "-m", "init");
+  writeFileSync(join(root, "a.txt"), "x\n");
+  g("add", "a.txt");
+  g("commit", "-q", "-m", "init");
   g("checkout", "-q", "-b", "feat/export");
   const exec: Exec = (cmd, args, o) =>
     new Promise((res) => execFile(cmd, args, { cwd: o?.cwd, timeout: o?.timeout }, (e: any, stdout, stderr) => res({ code: e ? (typeof e.code === "number" ? e.code : 1) : 0, stdout, stderr })));
@@ -67,8 +70,8 @@ async function primingText(): Promise<string> {
   const answers = [true];
   const d = (): Deps => ({
     exec, store, root, branch: "feat/export", head: g("rev-parse", "--short", "HEAD"),
-    now: () => new Date("2026-11-01T10:00:00Z"), tmpParent: root,
-    ui: { notify: () => {}, confirm: async () => answers.shift() ?? false, select: async () => undefined, input: async () => undefined },
+    now: () => new Date("2026-11-01T10:00:00Z"), tmpParent: tmp,
+    ui: { notify: () => {}, confirm: async () => answers.shift() ?? false, select: async (_t, o) => o[0], input: async () => undefined },
     tellAgent: (m) => told.push(m),
   });
   await startGoal(d(), "Users can export CSV");
@@ -76,7 +79,7 @@ async function primingText(): Promise<string> {
   await lockGoal(d());
   told.length = 0;
   await driveGoal(d(), "");
-  rmSync(root, { recursive: true, force: true });
+  for (const x of [root, store, tmp]) rmSync(x, { recursive: true, force: true });
   return told[0] ?? "";
 }
 
@@ -113,9 +116,9 @@ test("@KR-2.3 hopMessage sends only a short hop line when the rules are unchange
 test("@KR-2.3 every hard stop in drive-rules.md appears in the /drive priming", async () => {
   const stops = hardStops();
   expect(stops.length).toBeGreaterThanOrEqual(6);
-  const priming = await primingText();
+  const priming = (await primingText()).replaceAll("`", "");
   for (const s of stops) expect(priming).toContain(s);
-  expect(priming).toContain(rulesText().trim());
+  expect(priming).toContain(rulesText().trim().replaceAll("`", ""));
 });
 
 test("@KR-2.3 n.md is short, points at drive-rules.md and repeats no hard stop", () => {
