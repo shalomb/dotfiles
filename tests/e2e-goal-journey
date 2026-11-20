@@ -37,7 +37,7 @@ git_e2e commit -q -m "chore: initial commit"
 BASE=$(git_e2e rev-parse HEAD)
 
 # Store path mirrors _lib/goal.ts storeDir/goalPath: repo slug = main root without slashes edges, / -> -.
-SLUG=$(printf '%s' "$REPO" | sd '^/+|/+$' '' | sd '[/\\:]' '-' | sd '-+' '-')
+SLUG=$(printf '%s' "$REPO" | sd '^/+|/+$' '' | sd '[/\\:]' '-' | sd -- '-+' '-')
 GOAL_FILE="$XDG_CACHE_HOME/agent-skills/todos/$SLUG/goals/${BRANCH//\//-}.md"
 mkdir -p "$(dirname "$GOAL_FILE")"
 cat >"$GOAL_FILE" <<GOAL
@@ -70,7 +70,65 @@ GOAL
 
 goal_status() { rg -m1 '^status: ' "$GOAL_FILE" | sd '^status: ' ''; }
 
-# --- journey (driver steps come next) ---
+# --- journey ---
+pane() { tmux capture-pane -t "$SESSION" -p -J 2>/dev/null || true; }
+
+# wait_for <step> <extended-regex>: poll the pane until it matches or the step deadline passes.
+wait_for() {
+  local step=$1 re=$2 deadline=$((SECONDS + STEP_TIMEOUT))
+  while ((SECONDS < deadline)); do
+    pane | rg -q -- "$re" && return 0
+    sleep 1
+  done
+  echo "--- last pane ---" >&2; pane | rg -v '^\s*$' | tail -25 >&2
+  fail "step '$step' timed out after ${STEP_TIMEOUT}s waiting for /$re/"
+}
+
+# send <text> <effect-regex>: type text, press Enter, and wait for the effect to show on the pane.
+# The slash-command autocomplete can swallow a too-early Enter, so retry Enter (3 tries) until it shows.
+send() {
+  local text=$1 effect=$2 i t
+  tmux send-keys -t "$SESSION" -l -- "$text"; sleep 1.5
+  for i in 1 2 3; do
+    tmux send-keys -t "$SESSION" Enter
+    for t in 1 2 3 4 5 6; do sleep 1; pane | rg -q -- "$effect" && return 0; done
+  done
+  return 0  # the caller's wait_for reports the timeout with the pane dump
+}
+
+# env(1) because a running tmux server would hand the new session its own environment, not ours.
+tmux new-session -d -s "$SESSION" -x 200 -y 50 -c "$REPO" "env XDG_CACHE_HOME=$XDG_CACHE_HOME pi --model $MODEL"
+wait_for "pi ready" '0/[0-9.]+[kM]'
+
+send "/goal lock" '→ Lock'
+wait_for "lock dialog" '→ Lock'
+sleep 1
+tmux send-keys -t "$SESSION" Enter   # accept Lock / Lock anyway
+for _ in $(seq 30); do [[ $(goal_status) == active ]] && break; sleep 1; done
+[[ $(goal_status) == active ]] || { pane | rg -v '^\s*$' | tail -25 >&2; fail "after lock, goal status is '$(goal_status)', expected active"; }
+
+send "Create a file hello.txt in the current directory containing exactly the text hi (no other text), then git add and git commit it with message 'feat: add hello.txt'. Reply done when finished." 'hello\.txt'
+wait_for "agent work" 'hello\.txt'
+deadline=$((SECONDS + STEP_TIMEOUT * 2))
+until [[ -f "$REPO/hello.txt" ]] && [[ $(git_e2e log --format=%s -1) != "chore: initial commit" ]]; do
+  pane | rg -q -- '^ Error: ' && fail "pi reported an error during the agent step: $(pane | rg -m1 -- '^ Error: ' | sd '^\s+' '' | cut -c1-160)"
+  ((SECONDS < deadline)) || { pane | rg -v '^\s*$' | tail -25 >&2; fail "agent did not create and commit hello.txt in time"; }
+  sleep 2
+done
+sleep 5
+
+send "/goal check" 'PASS|FAIL|fail'
+wait_for "goal check" 'PASS'
+
+send "/goal done" '[Cc]lose|[Dd]one'
+sleep 1
+tmux send-keys -t "$SESSION" Enter   # accept any confirm
+deadline=$((SECONDS + STEP_TIMEOUT))
+until [[ $(goal_status) == closed ]]; do
+  ((SECONDS < deadline)) || { pane | rg -v '^\s*$' | tail -25 >&2; fail "/goal done did not close the goal (status '$(goal_status)')"; }
+  sleep 1
+done
+
 [[ $(goal_status) == closed ]] || fail "goal status is '$(goal_status)', expected closed"
 (cd "$REPO" && bash -c 'test "$(cat hello.txt)" = hi') || fail "done_check does not pass"
 echo "PASS: goal journey closed"
