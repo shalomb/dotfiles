@@ -1,4 +1,7 @@
 // AGENT_CONTEXT: prove arrival by replay — parse a Serves commit's trailers into a hop record, recompute its road class from the diff, and verify its check was red at base and green at head.
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { checkWeakening, type GateInput, isStewardPath } from "./drive-gate";
 export type Road = "motorway" | "city";
 
@@ -90,3 +93,37 @@ export function gateCoverage(hops: { sha: string; serves: string }[], gateLog: s
 }
 
 export const ungated = (cov: HopCoverage[]): HopCoverage[] => cov.filter((c) => !c.gated);
+
+/** Run a check at `sha` in a throwaway worktree with its own TMPDIR; everything is removed afterwards. */
+export async function runCheckAt(
+	repo: string,
+	sha: string,
+	check: string,
+	opts: { timeoutMs?: number } = {},
+): Promise<{ exit: number; tmpdir: string }> {
+	const root = mkdtempSync(join(tmpdir(), "replay-wt-"));
+	const tmp = mkdtempSync(join(tmpdir(), "replay-tmp-"));
+	const wt = join(root, "wt");
+	try {
+		const add = Bun.spawnSync(["git", "worktree", "add", "--detach", wt, sha], { cwd: repo });
+		if (add.exitCode !== 0) return { exit: add.exitCode ?? 1, tmpdir: tmp };
+		const proc = Bun.spawn(["bash", "-c", check], {
+			cwd: wt,
+			env: { ...process.env, TMPDIR: tmp, TMP: tmp, TEMP: tmp },
+			stdout: "ignore",
+			stderr: "ignore",
+		});
+		let timedOut = false;
+		const timer = setTimeout(() => {
+			timedOut = true;
+			proc.kill("SIGKILL");
+		}, opts.timeoutMs ?? 120_000);
+		const code = await proc.exited;
+		clearTimeout(timer);
+		return { exit: timedOut ? 124 : code, tmpdir: tmp };
+	} finally {
+		Bun.spawnSync(["git", "worktree", "remove", "--force", wt], { cwd: repo });
+		rmSync(root, { recursive: true, force: true });
+		rmSync(tmp, { recursive: true, force: true });
+	}
+}
