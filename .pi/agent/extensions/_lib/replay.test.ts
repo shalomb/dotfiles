@@ -231,3 +231,27 @@ describe("runCheckAt @KR-3.4", () => {
 		expect(existsSync(r.tmpdir)).toBe(false);
 	});
 });
+
+describe("review fixes", () => {
+	const hop = { sha: "c1937f6aaa0000", serves: "KR-3.6" };
+	const log = (head: string, verdict: string) => JSON.stringify({ event: "drive_gate", head, verdict });
+	test("@KR-3.6 gate coverage: a short head 'a' does not cover (review)", () => {
+		expect(gateCoverage([{ sha: "abcdef123456", serves: "x" }], log("a", "pass"))[0].gated).toBe(false);
+	});
+	test("@KR-3.6 gate coverage: verdict error or pending does not count (review)", () => {
+		expect(gateCoverage([hop], log("c1937f6", "error"))[0].gated).toBe(false);
+		expect(gateCoverage([hop], log("c1937f6", "pending"))[0].gated).toBe(false);
+	});
+	test("@KR-3.6 gate coverage: a record head longer than the hop sha does not cover (review)", () => {
+		expect(gateCoverage([{ sha: "c1937f6", serves: "x" }], log("c1937f6aaa0000", "pass"))[0].gated).toBe(false);
+	});
+	test("@KR-3.4 own TMPDIR: a bad base sha is blocked-at-base (review)", async () => {
+		const r = await runCheckAt(process.cwd(), "0000000deadbeef", "true");
+		expect(r.exit).toBeGreaterThanOrEqual(128);
+		const v = await replayHop(
+			{ sha: "x", serves: "KR-3.4", road: "motorway", check: "true", baseSha: "0000000", baseExit: 1, headGreen: true, gate: "n/a", lesson: "l" },
+			{ exitAtBase: r.exit, exitAtHead: 0, linesChanged: 1, touchedPaths: [] },
+		);
+		expect(v).toEqual({ ok: false, reason: "blocked-at-base" });
+	});
+});
