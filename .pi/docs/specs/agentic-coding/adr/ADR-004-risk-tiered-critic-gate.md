@@ -133,3 +133,12 @@ It may be skipped only when the module's holdout score is >= 0.85, there is no d
 **Consequence.** The Builder cannot self-grade through drivers: driver stubs face the Verifier.
 
 **Revisit.** When gate logs in `trajectories.jsonl` show a G4 false-positive rate low enough, promote G4 to reject.
+
+## Amendment 3 (proposed 2026-11-20): the Verifier executes and judges before it reads the claims
+
+Proposed by [ADR-013](ADR-013-commits-are-claims-replay-is-proof.md); not yet accepted. Puts [principle](../principles.md) P4 into practice.
+The Verifier must be able to run what it reviews (a shell, at least the scenario and the probes); a review by reading
+alone is reported as `NOT VERIFIED`, never as a verdict. It forms its verdict before it reads the agent's trailers and
+checkpoint, and where possible it is a different model family from the Builder.
+*Evidence:* on 2026-11-20 a read-only Verifier could only guess at goal-store guard bypasses; probes that ran
+confirmed one regression (`>&file` redirects, fixed in `31c141c`) and two older gaps.

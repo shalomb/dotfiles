@@ -88,3 +88,11 @@ The agent is authorized to drive trivial hops alone, with receipts. Rules decide
 | Agent locks any goal it drafts | rejected: it could pick a check it can pass |
 | `/n` pressed per hop (gas pedal) | rejected: a press per hop is ceremony when the road is clear |
 | Self-driving on approved key results; stop at doors, blocks, unclear satnav, budget; `/n` resumes; `/goal` manual | proposed |
+
+## Two cadences (proposed addition, 2026-11-20)
+
+Puts [principles](../principles.md) P8 and P9 into practice. The fast loop (observe, orient, decide, act per hop) may refine its road, its
+tests and its lessons on its own. The slow loop (plan, do, check, act at a stop or at arrival) may only propose new key
+results, into a side file; the human approves them and the approval hash enforces it. Human findings in use
+(acceptance testing) are logged as sensor readings, like gate verdicts. This ADR stays Proposed until a real pi session
+drives one goal end to end under test (KR-4.4).
