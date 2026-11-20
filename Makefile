@@ -534,3 +534,7 @@ lint: ## Lint all bash and profile files with shellcheck
 	@find .config/profile.d -name "*.sh" | xargs shellcheck -s sh
 	@shellcheck -s sh .config/bash/profile
 	@echo "? All shell files passed linting!"
+
+.PHONY: test-e2e-goal
+test-e2e-goal: ## KR-4.4 e2e: real pi drives a goal end to end (spends model tokens; not in test-fast)
+	@bash tests/e2e-goal-journey

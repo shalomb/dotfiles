@@ -1,0 +1,76 @@
+#!/bin/bash
+# AGENT_CONTEXT: KR-4.4 end-to-end journey. Starts real `pi` in a detached tmux session inside a throwaway
+# git repo and proves: a draft goal is locked via the /goal dialog, the agent does the work, `/goal check`
+# reports PASS, `/goal done` closes it. Exit 0 only if the goal file ends `status: closed` and its done_check
+# passes; exit 1 with a one-line reason otherwise. Missing pi or tmux is a FAIL, never a skip.
+# Never writes to $HOME: the goal store lives in a temp XDG_CACHE_HOME. Not part of test-fast (spends model tokens).
+set -euo pipefail
+
+BRANCH="feat/e2e"
+MODEL="${E2E_GOAL_MODEL:-claude-haiku-4-5}"
+STEP_TIMEOUT="${E2E_STEP_TIMEOUT:-90}"
+SESSION="e2e-goal-$$"
+TMP=""
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+
+cleanup() {
+  tmux kill-session -t "$SESSION" 2>/dev/null || true
+  [[ -n $TMP ]] && rm -rf "$TMP"
+}
+trap cleanup EXIT
+
+command -v pi >/dev/null || fail "pi not found on PATH"
+command -v tmux >/dev/null || fail "tmux not found on PATH"
+
+TMP=$(mktemp -d)
+REPO="$TMP/repo"
+export XDG_CACHE_HOME="$TMP/cache"
+mkdir -p "$REPO" "$XDG_CACHE_HOME"
+REPO=$(cd "$REPO" && pwd -P)
+
+git_e2e() { git -C "$REPO" -c commit.gpgsign=false -c user.name=e2e -c user.email=e2e@x "$@"; }
+git_e2e init -q -b "${BRANCH}"
+echo "# e2e" >"$REPO/README.md"
+git_e2e add README.md
+git_e2e commit -q -m "chore: initial commit"
+BASE=$(git_e2e rev-parse HEAD)
+
+# Store path mirrors _lib/goal.ts storeDir/goalPath: repo slug = main root without slashes edges, / -> -.
+SLUG=$(printf '%s' "$REPO" | sd '^/+|/+$' '' | sd '[/\\:]' '-' | sd '-+' '-')
+GOAL_FILE="$XDG_CACHE_HOME/agent-skills/todos/$SLUG/goals/${BRANCH//\//-}.md"
+mkdir -p "$(dirname "$GOAL_FILE")"
+cat >"$GOAL_FILE" <<GOAL
+---
+id: g-hello-txt-contains-hi
+branch: $BRANCH
+status: draft
+outcome: hello.txt contains hi
+done_check:
+  kind: command
+  commands:
+    - 'test "\$(cat hello.txt)" = hi'
+  outcome_checks:
+    - 'test "\$(cat hello.txt)" = hi'
+  locked_at: ""
+  locked_by: ""
+  base_commit: $BASE
+created_at: "2025-01-01T00:00:00Z"
+closed_at: ""
+closed_by: ""
+---
+## Anti-goals
+
+## Scope anchors
+
+## Spec links
+
+## History
+GOAL
+
+goal_status() { rg -m1 '^status: ' "$GOAL_FILE" | sd '^status: ' ''; }
+
+# --- journey (driver steps come next) ---
+[[ $(goal_status) == closed ]] || fail "goal status is '$(goal_status)', expected closed"
+(cd "$REPO" && bash -c 'test "$(cat hello.txt)" = hi') || fail "done_check does not pass"
+echo "PASS: goal journey closed"
