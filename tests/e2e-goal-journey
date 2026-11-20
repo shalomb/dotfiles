@@ -86,18 +86,32 @@ wait_for() {
 
 # send <text> <effect-regex>: type text, press Enter, and wait for the effect to show on the pane.
 # The slash-command autocomplete can swallow a too-early Enter, so retry Enter (3 tries) until it shows.
+# Wait until the pane stops changing for 4 s: the agent is idle and a slash command will not be queued or merged.
+wait_idle() {
+  local last="" now stable=0 deadline=$((SECONDS + STEP_TIMEOUT))
+  while ((SECONDS < deadline)); do
+    now=$(pane | rg -v 'cache in:|◫' || true)
+    if [[ $now == "$last" ]]; then ((++stable >= 4)) && return 0; else stable=0; last=$now; fi
+    sleep 1
+  done
+  return 0
+}
+
+# Type text and press Enter until a NEW match of the effect appears (earlier matches on screen do not count).
 send() {
-  local text=$1 effect=$2 i t
-  tmux send-keys -t "$SESSION" -l -- "$text"; sleep 1.5
+  local text=$1 effect=$2 i t before
+  wait_idle
+  before=$(pane | rg -c -- "$effect" || true); before=${before:-0}
+  tmux send-keys -t "$SESSION" C-u; tmux send-keys -t "$SESSION" -l -- "$text"; sleep 1.5
   for i in 1 2 3; do
     tmux send-keys -t "$SESSION" Enter
-    for t in 1 2 3 4 5 6; do sleep 1; pane | rg -q -- "$effect" && return 0; done
+    for t in 1 2 3 4 5 6; do sleep 1; (( $(pane | rg -c -- "$effect" || echo 0) > before )) && return 0; done
   done
   return 0  # the caller's wait_for reports the timeout with the pane dump
 }
 
 # env(1) because a running tmux server would hand the new session its own environment, not ours.
-tmux new-session -d -s "$SESSION" -x 200 -y 50 -c "$REPO" "env XDG_CACHE_HOME=$XDG_CACHE_HOME pi --model $MODEL"
+tmux new-session -d -s "$SESSION" -x 200 -y 50 -c "$REPO" "env XDG_CACHE_HOME=$XDG_CACHE_HOME ${PI_CODING_AGENT_DIR:+PI_CODING_AGENT_DIR=$PI_CODING_AGENT_DIR} pi --model $MODEL"
 wait_for "pi ready" '0/[0-9.]+[kM]'
 
 send "/goal lock" '→ Lock'
@@ -117,7 +131,7 @@ until [[ -f "$REPO/hello.txt" ]] && [[ $(git_e2e log --format=%s -1) != "chore: 
 done
 sleep 5
 
-send "/goal check" 'PASS|FAIL|fail'
+send "/goal check" 'PASS|FAIL'
 wait_for "goal check" 'PASS'
 
 send "/goal done" '[Cc]lose|[Dd]one'
