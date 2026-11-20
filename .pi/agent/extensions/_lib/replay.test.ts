@@ -1,5 +1,9 @@
-import { describe, expect, test } from "bun:test";
-import { classifyRoad, gateCoverage, parseHopCommit, replayHop, ungated } from "./replay";
+import { afterAll, describe, expect, test } from "bun:test";
+import { classifyRoad, gateCoverage, parseHopCommit, replayHop, runCheckAt, ungated } from "./replay";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { VERIFY_SCHEDULE } from "./drive-guidance";
 import type { GateInput } from "./drive-gate";
 
@@ -192,5 +196,38 @@ describe("gate coverage", () => {
 		const w = VERIFY_SCHEDULE.map((s) => s.when).join("|");
 		for (const k of ["commit", "warn", "arrival", "stop"]) expect(w).toContain(k);
 		expect(VERIFY_SCHEDULE.length).toBe(4);
+	});
+});
+
+describe("runCheckAt @KR-3.4", () => {
+	const repo = mkdtempSync(join(tmpdir(), "kr34-repo-"));
+	const git = (...a: string[]) =>
+		execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], { cwd: repo, encoding: "utf8" }).trim();
+	git("init", "-q");
+	writeFileSync(join(repo, "a"), "1");
+	git("add", "a");
+	git("commit", "-qm", "one");
+	writeFileSync(join(repo, "a"), "2");
+	git("commit", "-qam", "two");
+	const sha = git("rev-parse", "HEAD~1");
+	afterAll(() => rmSync(repo, { recursive: true, force: true }));
+
+	test("own TMPDIR per run: litter cannot leak, all dirs cleaned", async () => {
+		const check = 'test ! -e "$TMPDIR/litter" && touch "$TMPDIR/litter"';
+		const a = await runCheckAt(repo, sha, check);
+		const b = await runCheckAt(repo, sha, check);
+		expect(a.exit).toBe(0);
+		expect(b.exit).toBe(0);
+		expect(a.tmpdir).not.toBe(b.tmpdir);
+		expect(existsSync(a.tmpdir)).toBe(false);
+		expect(existsSync(b.tmpdir)).toBe(false);
+		const wt = git("worktree", "list").split("\n");
+		expect(wt.length).toBe(1);
+	});
+
+	test("own TMPDIR run: timeout returns 124", async () => {
+		const r = await runCheckAt(repo, sha, "sleep 5", { timeoutMs: 200 });
+		expect(r.exit).toBe(124);
+		expect(existsSync(r.tmpdir)).toBe(false);
 	});
 });
