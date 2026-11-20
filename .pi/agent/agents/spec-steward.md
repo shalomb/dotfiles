@@ -4,6 +4,8 @@ description: /drive Spec Steward. Writes the wave's BDD scenarios and red accept
 aliases: steward
 acceptanceRole: writer
 thinking: medium
+timeoutMs: 600000
+maxTurns: 30
 systemPromptMode: replace
 inheritProjectContext: false
 inheritGlobalContext: false
