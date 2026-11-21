@@ -41,6 +41,8 @@ describe("renderCard", () => {
 		expect(out).toContain("Grant maintain");
 		expect(out).toContain("invites unchecked");
 		expect(widthsOk(out)).toBe(true);
+		const lines = out.split("\n");
+		expect(lines[lines.length - 1]).toContain("SUMMARY");
 	});
 
 	it("wraps long text within width", () => {
@@ -114,6 +116,8 @@ describe("registry: status and index", () => {
 		for (const k of ["Done", "Blocked", "Unknown", "Next", "Gaps"]) expect(out).toContain(k);
 		expect(out).not.toMatch(/\p{Extended_Pictographic}/u);
 		expect(widthsOk(out)).toBe(true);
+		const lines = out.split("\n");
+		expect(lines[lines.length - 1]).toContain("STATUS: grant [PARTIAL]");
 	});
 
 	it("status validates state and required fields", () => {

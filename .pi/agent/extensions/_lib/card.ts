@@ -116,7 +116,9 @@ function wrap(text: string, width: number): string[] {
 	return out.length ? out : [""];
 }
 
-/** Rows are [label, text]; label column is padded, text wraps in the remainder. */
+/** Rows are [label, text]; label column is padded, text wraps in the remainder.
+ * Inverted box layout: header/title is anchored on the bottom border, closest to the prompt line.
+ */
 function box(title: string, rows: Array<[string, string]>, width: number): string {
 	const inner = Math.max(20, width) - 4; // "│ " + " │"
 	const labelW = Math.max(0, ...rows.map(([l]) => len(l)));
@@ -128,10 +130,11 @@ function box(title: string, rows: Array<[string, string]>, width: number): strin
 			lines.push(left + part);
 		});
 	}
-	const head = `─ ${title} `;
-	const top = `┌${head}${"─".repeat(Math.max(0, inner + 2 - len(head)))}┐`;
+	const top = `┌${"─".repeat(inner + 2)}┐`;
+	const foot = `─ ${title} `;
+	const bottom = `└${foot}${"─".repeat(Math.max(0, inner + 2 - len(foot)))}┘`;
 	const body = lines.map((l) => `│ ${l}${" ".repeat(Math.max(0, inner - len(l)))} │`);
-	return [top, ...body, `└${"─".repeat(inner + 2)}┘`].join("\n");
+	return [top, ...body, bottom].join("\n");
 }
 
 const BAR = 10;
