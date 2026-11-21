@@ -33,8 +33,8 @@ export function nextStep(s: State): Step {
 	return red ? { kind: "drive", kr: red.id } : { kind: "stop", reason: "arrived" };
 }
 
-export async function runCheck(cmd: string): Promise<{ exit: number; out: string }> {
-	const p = Bun.spawn(["bash", "-c", cmd], { stdout: "pipe", stderr: "pipe", timeout: 300_000 });
+export async function runCheck(cmd: string, cwd?: string): Promise<{ exit: number; out: string }> {
+	const p = Bun.spawn(["bash", "-c", cmd], { stdout: "pipe", stderr: "pipe", cwd, timeout: 300_000 });
 	const [out, err, exit] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
 	return { exit, out: `${out}${err}` };
 }

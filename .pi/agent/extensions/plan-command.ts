@@ -23,6 +23,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { stateDir } from "./_lib/grill.ts";
+import { runCheck } from "./_lib/next-hop.ts";
 import { planWithStatus } from "./_lib/plan-roadmap.ts";
 
 const END_STATE_DOC = "docs/explanation/end-state-evolution.md";
@@ -103,7 +104,7 @@ export default function planModeExtension(pi: ExtensionAPI) {
         const doc = existsSync(docPath) ? readFileSync(docPath, "utf8") : "";
         // Non-blocking: KR checks run in the background; the instructions are sent when status is known.
         const handoffText = newestHandoff();
-        void planWithStatus({ doc, handoffText }).then(
+        void planWithStatus({ doc, handoffText, run: (c) => runCheck(c, ctx.cwd) }).then(
           (plan) => {
             ctx.ui.notify(
               plan.offered ? "all key results green: replan offered" : `red key results: ${plan.red.join(", ") || "none parsed"}`,
