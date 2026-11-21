@@ -231,3 +231,33 @@ export function draftFirstGoal({
 	}
 	return undefined;
 }
+
+export interface PlanInstructions {
+	offered: boolean;
+	notice?: string;
+	instructions: string;
+}
+
+/**
+ * Glue for /plan: KR status (unknown = red) + handoff text -> notice and agent instructions.
+ */
+export function buildPlanInstructions({
+	doc,
+	handoffText,
+	green = {},
+}: {
+	doc: string;
+	handoffText?: string;
+	green?: Record<string, boolean>;
+}): PlanInstructions {
+	const krs = parseKeyResults(doc).map((kr) => ({ id: kr.id, green: green[kr.id] === true }));
+	const offered = offerReplan(krs);
+	const notice = offered ? "All key results are green: a replan is offered." : undefined;
+	const instructions =
+		replanPrompt({ doc, handoff: readHandoff(handoffText) }) +
+		"\n\nWrite proposed objectives and key results into docs/explanation/end-state-evolution.md " +
+		"with proposeRoadmap semantics (inserted before ## Approval, KRs numbered after existing ones, no blank checks). " +
+		"Do NOT touch the Approved line; the human approves. " +
+		"Then call goal_propose with draftFirstGoal's result for the first red new KR.";
+	return { offered, notice, instructions };
+}
