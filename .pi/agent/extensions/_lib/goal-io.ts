@@ -242,7 +242,7 @@ function resolvesIntoGoalStore(path: string): boolean {
 	try { return isGoalStorePath(join(realpathSync(cur), ...rest)); } catch { return true; }
 }
 
-const GOAL_STORE_IN_COMMAND = /agent-skills\/todos\/(?:[^\s]*(?:goal|trajector)|[^\s]*[*?\[])/;
+const GOAL_STORE_IN_COMMAND = /agent-skills\/todos(?:\/[^\s]*(?:goal|trajector)|\/[^\s]*[*?\[]|(?![\w\/]))/;
 /** The private ref of ADR-010: any command or path naming it is blocked for the agent, reads included. */
 const GOAL_REF = /refs\/goals/;
 const READ_ONLY = new Set(["cat", "bat", "less", "head", "tail", "wc", "rg", "grep", "ls", "eza", "fd", "stat", "file", "jq", "yq", "diff", "test", "[", "echo", "printf", "true", "cd", "pwd"]);
