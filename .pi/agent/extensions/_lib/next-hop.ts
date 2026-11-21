@@ -33,10 +33,17 @@ export function nextStep(s: State): Step {
 	return red ? { kind: "drive", kr: red.id } : { kind: "stop", reason: "arrived" };
 }
 
-async function runCheck(cmd: string): Promise<{ exit: number; out: string }> {
+export async function runCheck(cmd: string): Promise<{ exit: number; out: string }> {
 	const p = Bun.spawn(["bash", "-c", cmd], { stdout: "pipe", stderr: "pipe", timeout: 300_000 });
 	const [out, err, exit] = await Promise.all([new Response(p.stdout).text(), new Response(p.stderr).text(), p.exited]);
 	return { exit, out: `${out}${err}` };
+}
+
+/** Run every key result check in file order; exit codes only (injectable runner). */
+export async function krStatus(md: string, run: typeof runCheck = runCheck): Promise<Check[]> {
+	const results: Check[] = [];
+	for (const kr of parseKeyResults(md)) results.push({ id: kr.id, exit: (await run(kr.check)).exit });
+	return results;
 }
 
 async function servedKrs(): Promise<string[]> {
@@ -48,14 +55,16 @@ async function servedKrs(): Promise<string[]> {
 if (import.meta.main) {
 	const md = await Bun.file("docs/explanation/end-state-evolution.md").text();
 	const approved = /^Approved: \S+ (\S+)\s*$/m.exec(md)?.[1];
-	const results: Check[] = [];
 	const outputs = new Map<string, string>();
-	for (const kr of parseKeyResults(md)) {
-		const { exit, out } = await runCheck(kr.check);
-		results.push({ id: kr.id, exit });
-		outputs.set(kr.id, out);
-		console.log(`${kr.id} exit=${exit}`);
-	}
+	const results = await krStatus(md, async (cmd) => {
+		const r = await runCheck(cmd);
+		const kr = parseKeyResults(md).find((k) => k.check === cmd);
+		if (kr) {
+			outputs.set(kr.id, r.out);
+			console.log(`${kr.id} exit=${r.exit}`);
+		}
+		return r;
+	});
 	const i = process.argv.indexOf("--context");
 	const contextPct = i >= 0 ? Number(process.argv[i + 1]) : undefined;
 	const step = nextStep({ approved, hash: keyResultsHash(md), results, contextPct, served: await servedKrs() });

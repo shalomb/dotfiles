@@ -2,6 +2,7 @@
 // No fs, no TUI. Text in, text/values out.
 
 import { parseKeyResults } from "./kr";
+import { krStatus, runCheck } from "./next-hop";
 
 export interface KeyResultRef {
 	id: string;
@@ -260,4 +261,20 @@ export function buildPlanInstructions({
 		"Do NOT touch the Approved line; the human approves. " +
 		"Then call goal_propose with draftFirstGoal's result for the first red new KR.";
 	return { offered, notice, instructions };
+}
+
+/** Run KR checks (green only on exit 0) and build the plan instructions from the result. */
+export async function planWithStatus({
+	doc,
+	handoffText,
+	run = runCheck,
+}: {
+	doc: string;
+	handoffText?: string;
+	run?: typeof runCheck;
+}): Promise<PlanInstructions & { red: string[] }> {
+	const checks = await krStatus(doc, run);
+	const green = Object.fromEntries(checks.map((c) => [c.id, c.exit === 0]));
+	const red = checks.filter((c) => c.exit !== 0).map((c) => c.id);
+	return { ...buildPlanInstructions({ doc, handoffText, green }), red };
 }

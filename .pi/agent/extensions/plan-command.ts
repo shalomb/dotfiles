@@ -23,7 +23,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { stateDir } from "./_lib/grill.ts";
-import { buildPlanInstructions } from "./_lib/plan-roadmap.ts";
+import { planWithStatus } from "./_lib/plan-roadmap.ts";
 
 const END_STATE_DOC = "docs/explanation/end-state-evolution.md";
 
@@ -101,22 +101,28 @@ export default function planModeExtension(pi: ExtensionAPI) {
 
         const docPath = join(ctx.cwd, END_STATE_DOC);
         const doc = existsSync(docPath) ? readFileSync(docPath, "utf8") : "";
-        // No cheap KR status source: nothing is run, unknown counts as red.
-        const plan = buildPlanInstructions({ doc, handoffText: newestHandoff() });
-        if (plan.notice) ctx.ui.notify(plan.notice, "info");
-
-        // Optionally, inject a system prompt reminder for this turn
-        pi.sendMessage(
-          {
-            customType: "plan-mode-activated",
-            content:
-              "Plan mode activated. Focus on planning, design, requirements gathering, and research. " +
-              "Write design artefacts (specs, ADRs, glossary, .feature files) as docs-as-code. " +
-              "Do not modify code, config, or the system. Propose and discuss solutions instead.\n\n" +
-              plan.instructions,
-            display: true,
+        // Non-blocking: KR checks run in the background; the instructions are sent when status is known.
+        const handoffText = newestHandoff();
+        void planWithStatus({ doc, handoffText }).then(
+          (plan) => {
+            ctx.ui.notify(
+              plan.offered ? "all key results green: replan offered" : `red key results: ${plan.red.join(", ") || "none parsed"}`,
+              "info"
+            );
+            pi.sendMessage(
+              {
+                customType: "plan-mode-activated",
+                content:
+                  "Plan mode activated. Focus on planning, design, requirements gathering, and research. " +
+                  "Write design artefacts (specs, ADRs, glossary, .feature files) as docs-as-code. " +
+                  "Do not modify code, config, or the system. Propose and discuss solutions instead.\n\n" +
+                  plan.instructions,
+                display: true,
+              },
+              { triggerTurn: false }
+            );
           },
-          { triggerTurn: false }
+          (e) => ctx.ui.notify(`KR status failed: ${String(e)}`, "error")
         );
       } else if (action === "off") {
         // Exit plan mode

@@ -121,3 +121,17 @@ describe("hardening", () => {
 		expect(tail("", 5)).toBe("");
 	});
 });
+
+describe("krStatus", () => {
+	test("runs each key result check via the injected runner and maps exits", async () => {
+		const { krStatus } = await import("./next-hop");
+		const md = "- **KR-1.1** a — check: `ok-cmd`\n- **KR-1.2** b — check: `bad-cmd`\n";
+		const seen: string[] = [];
+		const run = async (cmd: string) => {
+			seen.push(cmd);
+			return { exit: cmd === "ok-cmd" ? 0 : 3, out: "" };
+		};
+		expect(await krStatus(md, run)).toEqual([{ id: "KR-1.1", exit: 0 }, { id: "KR-1.2", exit: 3 }]);
+		expect(seen).toEqual(["ok-cmd", "bad-cmd"]);
+	});
+});

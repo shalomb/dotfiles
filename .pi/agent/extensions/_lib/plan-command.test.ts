@@ -26,3 +26,12 @@ test("instructions carry handoff, Approved guard and goal_propose", () => {
 test("missing handoff still yields instructions", () => {
 	expect(buildPlanInstructions({ doc }).instructions).toContain("No handoff available");
 });
+
+test("all-zero krStatus exits lead to offered=true; any non-zero stays red", async () => {
+	const { planWithStatus } = await import("./plan-roadmap");
+	const ok = await planWithStatus({ doc, handoffText: handoff, run: async () => ({ exit: 0, out: "" }) });
+	expect(ok.offered).toBe(true);
+	const bad = await planWithStatus({ doc, handoffText: handoff, run: async () => ({ exit: 1, out: "" }) });
+	expect(bad.offered).toBe(false);
+	expect(bad.red).toEqual(["KR-1.1"]);
+});
