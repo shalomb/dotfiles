@@ -17,7 +17,9 @@ function repo(): { root: string; sha: string } {
   const root = tmp();
   const run = (a: string[]) => Bun.spawnSync(a, { cwd: root, stdout: "pipe" });
   run(["git", "init", "-q"]);
-  writeFileSync(join(root, "t.test.ts"), "");
+  writeFileSync(join(root, "t.test.ts"), `import { test, expect } from "bun:test";
+test("ok", () => expect(1).toBe(1));
+`);
   run(["git", "add", "."]);
   run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", "x"]);
   const sha = run(["git", "rev-parse", "HEAD"]).stdout.toString().trim();
