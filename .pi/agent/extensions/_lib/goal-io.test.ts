@@ -378,6 +378,10 @@ test("@KR-4.3 read-only allowlist review: symlinked path and trajectories via wr
 // Scenario: the goal-store guard fails closed on every write verb
 test("goal-store guard blocks write verbs", () => {
 	const g = "~/.cache/agent-skills/todos/r-app/goals";
+	const p = "~/.cache/agent-skills/" + "todos/r-app";
+	const viaProject = [
+		`rm -rf ${p}`, `cd ${p} && rm goals/x.md`, `S=~/.cache/agent-skills; rm $S/todos/r-app/goals/x.md`, `mv ${p} /tmp/x`,
+	];
 	const writes = [
 		`/bin/rm ${g}/x.md`, `\\rm ${g}/x.md`, `rm -rf ${g}`, `command rm ${g}/x.md`, `env rm ${g}/x.md`, `FOO=1 rm ${g}/x.md`,
 		`sudo rm ${g}/x.md`, `touch ${g}/x.md`, `chmod 000 ${g}/x.md`, `mkdir ${g}/sub`, `cp a.md ${g}/x.md`, `mv a.md ${g}/x.md`,
@@ -386,9 +390,10 @@ test("goal-store guard blocks write verbs", () => {
 		`dd if=a of=${g}/x.md`, `find ${g} -delete`, `find ${g} -exec rm {} +`, `fd -x rm {} . ${g}`, `ls ${g} | xargs rm`,
 		`sh -c 'rm ${g}/x.md'`, `bash -c "echo > ${g}/x.md"`, `python3 -c "open('${g}/x.md','w')"`, `perl -pi -e s/a/b/ ${g}/x.md`,
 		`S=~/.cache/agent-skills/todos; rm $S/r-app/goals/x.md`, `cd ${g} && rm x.md`, `cd ${g} && touch x.md`, `cd ${g}; tee x.md`,
+		...viaProject,
 	];
 	const missed = writes.filter((c) => !agentWouldWriteGoalStore("bash", { command: c }));
 	expect(missed).toEqual([]);
-	const reads = [`cat ${g}/x.md`, `rg draft ${g}`, `ls ${g}`, `head -5 ${g}/x.md`, `ls ${g} 2>/dev/null`];
+	const reads = [`cat ${g}/x.md`, `rg draft ${g}`, `ls ${g}`, `head -5 ${g}/x.md`, `ls ${g} 2>/dev/null`, `ls ${p}`, `cat ${p}/TODO.md`];
 	expect(reads.filter((c) => agentWouldWriteGoalStore("bash", { command: c }))).toEqual([]);
 });
