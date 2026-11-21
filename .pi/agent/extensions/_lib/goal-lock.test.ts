@@ -82,3 +82,24 @@ describe("above the unit tier @KR-1.2", () => {
 		expect(lockPlan({ commands: ["bun test", "test -f x"] }).warning).toBeUndefined();
 	});
 });
+
+describe("lockPlan: labels", () => {
+	// Scenario: goal lock labels are unique
+	test("goal lock labels are unique", () => {
+		const commands = ["a (3)", "a", "a"];
+		const p = lockPlan({ commands, outcomeChecks: [] });
+		expect(p.mode).toBe("pick");
+		if (p.mode !== "pick") return;
+		const labels = p.options.map((o) => o.label);
+		expect(new Set(labels).size).toBe(labels.length);
+		// the picked index maps back to the candidate at that index
+		expect(p.options.map((o) => o.command)).toEqual(commands);
+	});
+	test("long commands that differ only in the middle get distinct labels commands that differ only in the middle", () => {
+		const mk = (m: string) => `bun test ${m.repeat(60)} --timeout 1`;
+		const p = lockPlan({ commands: [mk("a"), mk("b"), mk("c")], outcomeChecks: [] });
+		if (p.mode !== "pick") throw new Error("expected pick");
+		expect(new Set(p.options.map((o) => o.label)).size).toBe(3);
+		expect(p.options.map((o) => o.command)).toEqual([mk("a"), mk("b"), mk("c")]);
+	});
+});

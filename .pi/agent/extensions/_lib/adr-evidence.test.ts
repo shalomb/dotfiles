@@ -114,3 +114,22 @@ describe("fails closed", () => {
     expect(f).toHaveLength(1);
   });
 });
+
+describe("test: evidence runs the cited test", () => {
+  function withTest(body: string): string[] {
+    const { root } = repo();
+    writeFileSync(join(root, "cited.test.ts"), body);
+    const adrs = join(root, "adrs");
+    mkdirSync(adrs);
+    writeFileSync(join(adrs, "ADR-001-x.md"), "## Status\nAccepted\n## Evidence\n- test: cited.test.ts\n");
+    return checkDir(adrs, root).map((f) => f.reason);
+  }
+  // Scenario: test items run the cited test
+  test("test items run the cited test", () => {
+    const imp = `import { test, expect } from "bun:test";\n`;
+    expect(withTest(imp + `test("ok", () => expect(1).toBe(1));\n`)).toEqual([]);
+    expect(withTest(imp + `test("bad", () => expect(1).toBe(2));\n`)).toHaveLength(1);
+    expect(withTest(imp + `test.skip("skipped", () => expect(1).toBe(1));\n`)).toHaveLength(1);
+    expect(withTest("")).toHaveLength(1);
+  });
+});
