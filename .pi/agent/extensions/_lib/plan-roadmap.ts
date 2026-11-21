@@ -65,12 +65,14 @@ export function readHandoff(text?: string): Handoff {
 	const lines = text.split("\n");
 	let inTerms = false;
 
+	let prevTermLine: string | undefined;
 	for (let i = 0; i < lines.length; i++) {
 		const line = lines[i];
 
 		// Check for TERMS section
 		if (line === "## TERMS") {
 			inTerms = true;
+			prevTermLine = undefined;
 			continue;
 		}
 
@@ -81,10 +83,17 @@ export function readHandoff(text?: string): Handoff {
 
 		// Parse TERMS entries
 		if (inTerms && line.trim() && !line.startsWith("##")) {
-			const match = line.match(/^\s+(.+?):\s+(.+)$/);
-			if (match) {
+			// grill.ts renders terms at 2-space indent; wrapped continuations are also 2-space,
+			// recognised by the previous line being too full to take this line's first word.
+			const first = line.trim().split(/\s+/)[0];
+			const wrapped = prevTermLine !== undefined && prevTermLine.length + 1 + first.length > 72;
+			const match = line.match(/^ {2}(?! )(?!\[\?\])(.+?):\s+(.+)$/);
+			if (match && !wrapped && !line.startsWith("    ")) {
 				terms.push(`${match[1]}: ${match[2]}`);
-			}
+				prevTermLine = line;
+			} else if (wrapped && /^ {2}\S/.test(line)) {
+				prevTermLine = line;
+			} else prevTermLine = undefined;
 		}
 
 		// Parse question blocks: look for ticked option

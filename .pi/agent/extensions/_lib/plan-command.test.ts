@@ -35,3 +35,28 @@ test("all-zero krStatus exits lead to offered=true; any non-zero stays red", asy
 	expect(bad.offered).toBe(false);
 	expect(bad.red).toEqual(["KR-1.1"]);
 });
+
+import { renderRound } from "./grill";
+
+test("readHandoff parses TERMS exactly as grill.ts renders them", () => {
+	const long = "word ".repeat(14).trim();
+	const text = renderRound(
+		{
+			topic: "t",
+			stance: "long-horizon",
+			questions: [{ id: "a", title: "T", context: ["c"], options: [{ label: "X", tradeoff: "t" }, { label: "Y", tradeoff: "t" }], recommended: 0 }],
+			terms: [
+				{ term: "Device", definition: "a phone or tablet", avoid: ["gadget", "unit"] },
+				{ term: "Sync conflict" },
+				{ term: "Wrapped", definition: `${long} note: ${long} end` },
+			],
+		},
+		1,
+	);
+	const terms = buildPlanInstructions({ doc, handoffText: text }).instructions;
+	expect(terms).toContain("Device: a phone or tablet");
+	expect(terms).not.toContain("Sync conflict");
+	expect(terms).not.toContain("not sure");
+	expect(terms).not.toContain("Avoid");
+	expect(terms).not.toMatch(/^\s*- note:/m);
+});
