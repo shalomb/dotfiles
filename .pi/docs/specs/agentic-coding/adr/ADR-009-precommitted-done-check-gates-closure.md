@@ -132,3 +132,12 @@ check of a human-approved, unchanged key result, under every lock rule here (fai
 Outcome Check); otherwise the human locks it in one dialog. A command check that is green closes the goal without
 asking (the check is the arbiter). A human-confirm check still needs the human. Weakening a check still needs the
 goal id typed. DRV-02 (no self-grading) holds because the agent can only lock on a check the human approved.
+
+## Amendment 4 (proposed 2026-11-20): the Outcome Check is graded by tier; `/goal check` is back
+
+Proposed; not yet accepted. Puts [principles](../principles.md) P5 and P6 into practice. The Outcome Check comes from the highest tier that
+can observe the outcome (end-to-end, CLI probe, real file); when every command is a unit-test run, the lock dialog
+warns and names why (KR-1.2). The lock dialog shows one Lock/Cancel naming the default Outcome Check, or at most 3
+short choices when it is ambiguous; commands are stored verbatim (`b80317b`).
+Correction to Amendment 2: `/goal check` exists again as a read-only subcommand, with the `goal_check` tool
+(`1600b54`); bare `/goal` still offers to close when green.

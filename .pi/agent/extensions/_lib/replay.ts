@@ -1,4 +1,7 @@
 // AGENT_CONTEXT: prove arrival by replay — parse a Serves commit's trailers into a hop record, recompute its road class from the diff, and verify its check was red at base and green at head.
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { checkWeakening, type GateInput, isStewardPath } from "./drive-gate";
 export type Road = "motorway" | "city";
 
@@ -57,7 +60,7 @@ export function classifyRoad(d: { linesChanged: number; touchedPaths: string[]; 
 }
 
 export async function replayHop(hop: Hop, run: Run): Promise<Verdict> {
-	if (run.exitAtBase === 126 || run.exitAtBase === 127) return { ok: false, reason: "blocked-at-base" };
+	if (run.exitAtBase === 126 || run.exitAtBase === 127 || run.exitAtBase === 124 || run.exitAtBase >= 128) return { ok: false, reason: "blocked-at-base" };
 	if (run.exitAtBase === 0) return { ok: false, reason: "green-at-base" };
 	if (run.exitAtHead !== 0) return { ok: false, reason: "red-at-head" };
 	if (run.changed) {
@@ -68,4 +71,59 @@ export async function replayHop(hop: Hop, run: Run): Promise<Verdict> {
 	if (hop.road === "motorway" && actual === "city") return { ok: false, reason: "road-mismatch" };
 	if (hop.road === "city" && hop.gate !== "drive_gate pass") return { ok: false, reason: "missing-gate" };
 	return { ok: true };
+}
+
+export interface HopCoverage { sha: string; serves: string; gated: boolean; verdict?: string }
+
+export function gateCoverage(hops: { sha: string; serves: string }[], gateLog: string): HopCoverage[] {
+	const recs: { head: string; verdict: string }[] = [];
+	for (const line of gateLog.split("\n")) {
+		if (!line.trim()) continue;
+		try {
+			const o = JSON.parse(line);
+			if (o?.event === "drive_gate" && typeof o.head === "string" && o.head && typeof o.verdict === "string") {
+				recs.push({ head: o.head, verdict: o.verdict });
+			}
+		} catch {}
+	}
+	return hops.map((h) => {
+		const m = recs.find((r) => (r.verdict === "pass" || r.verdict === "warn") && h.sha.length >= 7 && r.head.length >= 7 && h.sha.startsWith(r.head));
+		return m ? { ...h, gated: true, verdict: m.verdict } : { ...h, gated: false };
+	});
+}
+
+export const ungated = (cov: HopCoverage[]): HopCoverage[] => cov.filter((c) => !c.gated);
+
+/** Run a check at `sha` in a throwaway worktree with its own TMPDIR; everything is removed afterwards. */
+export async function runCheckAt(
+	repo: string,
+	sha: string,
+	check: string,
+	opts: { timeoutMs?: number } = {},
+): Promise<{ exit: number; tmpdir: string }> {
+	const root = mkdtempSync(join(tmpdir(), "replay-wt-"));
+	const tmp = mkdtempSync(join(tmpdir(), "replay-tmp-"));
+	const wt = join(root, "wt");
+	try {
+		const add = Bun.spawnSync(["git", "worktree", "add", "--detach", wt, sha], { cwd: repo });
+		if (add.exitCode !== 0) return { exit: add.exitCode ?? 1, tmpdir: tmp };
+		const proc = Bun.spawn(["bash", "-c", check], {
+			cwd: wt,
+			env: { ...process.env, TMPDIR: tmp, TMP: tmp, TEMP: tmp },
+			stdout: "ignore",
+			stderr: "ignore",
+		});
+		let timedOut = false;
+		const timer = setTimeout(() => {
+			timedOut = true;
+			proc.kill("SIGKILL");
+		}, opts.timeoutMs ?? 120_000);
+		const code = await proc.exited;
+		clearTimeout(timer);
+		return { exit: timedOut ? 124 : code, tmpdir: tmp };
+	} finally {
+		Bun.spawnSync(["git", "worktree", "remove", "--force", wt], { cwd: repo });
+		rmSync(root, { recursive: true, force: true });
+		rmSync(tmp, { recursive: true, force: true });
+	}
 }

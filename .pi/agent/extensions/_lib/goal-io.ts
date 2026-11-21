@@ -2,7 +2,7 @@
 // Everything takes its paths and its exec function as arguments, so tests use temp dirs. Tested in goal-io.test.ts.
 
 import { appendFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { type Goal, branchSlug, goalPath, goalsDir, parseGoal, renderGoal, storeDir, validateGoal } from "./goal.ts";
 
 export type Exec = (cmd: string, args: string[], opts?: { cwd?: string; timeout?: number }) => Promise<{ code: number; stdout: string; stderr: string; killed?: boolean }>;
@@ -230,13 +230,41 @@ export async function readRecordedHash(exec: Exec, root: string, branch: string)
 
 /** True for a path inside a goals directory of the todo store. The agent may reach those only through goal_propose. */
 export function isGoalStorePath(path: string): boolean {
-	return /\/agent-skills\/todos\/[^/]+\/goals(\/|$)/.test(resolve("/", path));
+	return /\/agent-skills\/todos\/[^/]+\/(goals(\/|$)|trajectories\.jsonl$)/.test(resolve("/", path));
 }
 
-const GOAL_STORE_IN_COMMAND = /agent-skills\/todos\/[^\s'"]*\/goals\b/;
+/** isGoalStorePath on the path itself and on its realpath (nearest existing ancestor resolved, so symlinks cannot hide it). */
+function resolvesIntoGoalStore(path: string): boolean {
+	if (isGoalStorePath(path)) return true;
+	let cur = resolve("/", path);
+	const rest: string[] = [];
+	while (!existsSync(cur) && dirname(cur) !== cur) { rest.unshift(cur.slice(dirname(cur).length).replace(/^\//, "")); cur = dirname(cur); }
+	try { return isGoalStorePath(join(realpathSync(cur), ...rest)); } catch { return true; }
+}
+
+const GOAL_STORE_IN_COMMAND = /agent-skills(?:\/todos)?(?![\w-])/;
+/** A redirect target inside the store that names goal files (or is the store itself/a glob). */
+const GOAL_STORE_TARGET = /agent-skills\/todos(?:\/[^\s]*(?:goal|trajector)|\/[^\s]*[*?\[]|(?![\w\/]))/;
 /** The private ref of ADR-010: any command or path naming it is blocked for the agent, reads included. */
-const GOAL_REF = /refs\/goals\//;
-const SHELL_WRITE = /(?:^|[\s;&|(])(?:tee|sed\s+-\S*i|sd|mv|cp|rm|truncate|install|dd|ln|perl|python3?|node|bun)\b/;
+const GOAL_REF = /refs\/goals/;
+const READ_ONLY = new Set(["cat", "bat", "less", "head", "tail", "wc", "rg", "grep", "ls", "eza", "fd", "stat", "file", "jq", "yq", "diff", "test", "[", "echo", "printf", "true", "cd", "pwd"]);
+const GIT_READ_ONLY = new Set(["log", "show", "diff", "status", "cat-file", "rev-parse"]);
+
+/** Fail closed: a simple command is read-only only if its first word is allowlisted (git: only read subcommands). */
+function simpleCommandIsReadOnly(simple: string): boolean {
+	const words = simple.trim().split(/\s+/).filter(Boolean);
+	while (words.length && /^[A-Za-z_][A-Za-z0-9_]*=/.test(words[0]!)) words.shift();
+	if (!words.length) return true;
+	const name = words[0]!.replace(/^\\/, "").replace(/^.*\//, "");
+	if (name === "git") {
+		let i = 1;
+		while (i < words.length && words[i]!.startsWith("-")) i += words[i] === "-C" || words[i] === "-c" ? 2 : 1;
+		return GIT_READ_ONLY.has(words[i] ?? "") && !words.some((w) => /^(--output(=|$)|-o$)/.test(w));
+	}
+	if (!READ_ONLY.has(name)) return false;
+	if ((name === "fd" || name === "rg" || name === "yq") && words.some((w) => /^(-x|-X|--exec|--exec-batch|--pre|--pre=.*|-i|-i=.*|--in-place|--inplace)$/.test(w) || /^--(exec|exec-batch|pre)=/.test(w))) return false;
+	return true;
+}
 /** Every redirect target in a command: `>`, `>>`, `>|`, `&>`, `>&file`, optionally fd-prefixed, with optional space. */
 const REDIRECT_TARGET = /(?:\d*|&)>>?[|&]?\s*([^\s;&|)]+)/g;
 /** Redirects that cannot write a file: to /dev/null, or an fd dup like 2>&1 or >&2. */
@@ -248,18 +276,18 @@ const HARMLESS_REDIRECT = /\d*>>?\s*(?:\/dev\/null\b|&\d+)/g;
  * "only /goal handlers and goal_propose write goal files"; this guard catches the direct routes.
  */
 export function agentWouldWriteGoalStore(toolName: string, input: { path?: string; command?: string }): boolean {
-	if (toolName === "write" || toolName === "edit") return isGoalStorePath(String(input.path ?? "")) || GOAL_REF.test(String(input.path ?? ""));
+	if (toolName === "write" || toolName === "edit") return resolvesIntoGoalStore(String(input.path ?? "")) || GOAL_REF.test(String(input.path ?? ""));
 	if (toolName === "bash") {
-		const command = String(input.command ?? "");
+		const command = String(input.command ?? "").replace(/['"]/g, "");
 		if (GOAL_REF.test(command)) return true;
 		if (!GOAL_STORE_IN_COMMAND.test(command)) return false;
 		const cleaned = command.replace(HARMLESS_REDIRECT, " ");
 		for (const m of cleaned.matchAll(REDIRECT_TARGET)) {
 			const target = m[1] ?? "";
 			// Fail closed: a relative or variable ($PWD, $(pwd)) target may land in the store after a cd/pushd/-C into it.
-			if (GOAL_STORE_IN_COMMAND.test(target) || !/^[/~&]/.test(target)) return true;
+			if (GOAL_STORE_TARGET.test(target) || !/^[/~&]/.test(target)) return true;
 		}
-		return SHELL_WRITE.test(cleaned);
+		return !cleaned.split(/&&|\|\||[;|\n`]|\$\(|[<>]\(/).every(simpleCommandIsReadOnly);
 	}
 	return false;
 }

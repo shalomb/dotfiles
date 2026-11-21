@@ -58,13 +58,51 @@ export function parseEvidence(md: string): EvidenceItem[] | null {
   return items;
 }
 
+function runTests(filePath: string, root: string): boolean {
+  const absPath = resolve(root, filePath);
+  if (!existsSync(absPath)) return false;
+
+  let argv: string[];
+  if (filePath.endsWith(".ts")) {
+    argv = ["bun", "test", absPath];
+  } else if (filePath.endsWith(".py")) {
+    argv = ["uv", "run", "pytest", absPath];
+  } else if (filePath.endsWith(".sh")) {
+    argv = ["bash", absPath];
+  } else {
+    return false;
+  }
+
+  const result = Bun.spawnSync(argv, {
+    cwd: root,
+    stdout: "pipe",
+    stderr: "pipe",
+    timeout: 30_000,
+  });
+
+  if (result.exitCode !== 0) return false;
+
+  const output = result.stdout.toString() + result.stderr.toString();
+
+  // For bun test: check if any tests actually ran and passed
+  if (filePath.endsWith(".ts")) {
+    // "Ran 0 tests" means no tests found
+    if (output.includes("Ran 0 tests")) return false;
+    // "0 pass" with "skipped" means all tests were skipped
+    if (/\b0\s+pass\b/.test(output) && output.includes("skipped")) return false;
+  }
+
+  return true;
+}
+
 export function resolveItem(item: EvidenceItem, root: string): boolean {
   if (item.kind === "unparseable") return false;
   if (item.kind === "test") {
     const p = resolve(root, item.value);
     const rel = relative(root, p);
     if (rel.startsWith("..") || rel === "") return false;
-    return existsSync(p) && statSync(p).isFile();
+    if (!existsSync(p) || !statSync(p).isFile()) return false;
+    return runTests(item.value, root);
   }
   const argv =
     item.kind === "commit"

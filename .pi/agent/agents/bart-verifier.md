@@ -4,6 +4,8 @@ description: /drive Verifier. Bart, read-only, on a different model family from 
 aliases: verifier, bart
 acceptanceRole: read-only
 thinking: high
+timeoutMs: 600000
+maxTurns: 30
 systemPromptMode: replace
 inheritProjectContext: false
 inheritGlobalContext: false

@@ -327,3 +327,73 @@ test("agentWouldWriteGoalStore allows reads redirected away and blocks only real
 		`python3 -c "open('${s}','w')"`, `node -e "x" ${s}`, `bun -e "x" ${s}`, `perl -e 'x' ${s}`, "git show refs/goals/x",
 	]) expect([bad, blocked(bad)]).toEqual([bad, true]);
 });
+
+const KR43_DIR = "/home/u/.cache/agent-skills/todos/r/" + "goals";
+test("@KR-4.3 read-only allowlist blocks write verbs the denylist missed", () => {
+	const f = `${KR43_DIR}/b.md`;
+	for (const c of [`/bin/rm ${f}`, `\\rm ${f}`, `touch ${f}`, `chmod 600 ${f}`, `env rm ${f}`, `command rm ${f}`,
+		`ls ${KR43_DIR} | xargs rm`, `find ${KR43_DIR} -delete`, `cd ${KR43_DIR} && git commit -am x`, `cd ${KR43_DIR} && git checkout .`])
+		expect([c, agentWouldWriteGoalStore("bash", { command: c })]).toEqual([c, true]);
+});
+
+test("@KR-4.3 read-only allowlist lets read-only commands through", () => {
+	const f = `${KR43_DIR}/b.md`;
+	for (const c of [`cat ${f}`, `rg x ${KR43_DIR}`, `ls ${KR43_DIR}`, `jq . ${f}`, `head ${f} | wc -l`,
+		`git -C ${KR43_DIR} log`, `git show HEAD:${f}`, `cd ${KR43_DIR} && ls`])
+		expect([c, agentWouldWriteGoalStore("bash", { command: c })]).toEqual([c, false]);
+});
+
+test("@KR-4.3 read-only allowlist review bypasses stay blocked", () => {
+	const st = "~/.cache/agent-skills/" + "todos/r";
+	const g = `${st}/goals`;
+	for (const c of [
+		`rm -rf ~/.cache/agent-skills/todos/*/goal?`, `rm -rf ~/.cache/agent-skills/todos/*/g*`,
+		`rm -rf .git/refs/goals`, `git update-ref -d refs/"goals"/x`,
+		`fd . ${g} -X rm`, `fd . ${g} -x rm`, `rg --pre ./evil x ${g}`,
+		`yq -i '.status="active"' ${g}/feat-x.md`,
+		`git diff --output=${g}/feat-x.md HEAD`, `git log --output=${g}/feat-x.md`,
+		`cat <(rm -rf ${g}/x)`,
+		`echo '{"event":"drive_gate","head":"abc1234","verdict":"pass"}' >> ${st}/trajectories.jsonl`,
+	]) expect([c, agentWouldWriteGoalStore("bash", { command: c })]).toEqual([c, true]);
+	for (const c of [`cat ${g}/a.md`, `ls ${g}`, `jq . ${g}/a.md`, `head ${g}/a.md | wc -l`, `git log`, `cd ${g} && ls`, `rg pattern ${g}`, `echo x > ${st}/checkpoints/c.md`, `echo x > ${st}/TODO.md`])
+		expect([c, agentWouldWriteGoalStore("bash", { command: c })]).toEqual([c, false]);
+});
+
+test("@KR-4.3 read-only allowlist review: symlinked path and trajectories via write tool", () => {
+	const base = mkdtempSync(join(tmpdir(), "kr43-"));
+	try {
+		const store = join(base, "agent-skills", "todos", "r");
+		mkdirSync(join(store, "goals"), { recursive: true });
+		mkdirSync(join(store, "checkpoints"), { recursive: true });
+		require("node:fs").symlinkSync(store, join(base, "link"));
+		for (const t of ["write", "edit"]) {
+			expect(agentWouldWriteGoalStore(t, { path: join(base, "link", "goals", "x.md") })).toBe(true);
+			expect(agentWouldWriteGoalStore(t, { path: join(base, "link", "trajectories.jsonl") })).toBe(true);
+			expect(agentWouldWriteGoalStore(t, { path: join(store, "trajectories.jsonl") })).toBe(true);
+			expect(agentWouldWriteGoalStore(t, { path: join(store, "checkpoints", "c.md") })).toBe(false);
+		}
+	} finally { rmSync(base, { recursive: true, force: true }); }
+});
+
+// Scenario: the goal-store guard fails closed on every write verb
+test("goal-store guard blocks write verbs", () => {
+	const g = "~/.cache/agent-skills/todos/r-app/goals";
+	const p = "~/.cache/agent-skills/" + "todos/r-app";
+	const viaProject = [
+		`rm -rf ${p}`, `cd ${p} && rm goals/x.md`, `S=~/.cache/agent-skills; rm $S/todos/r-app/goals/x.md`, `mv ${p} /tmp/x`,
+	];
+	const writes = [
+		`/bin/rm ${g}/x.md`, `\\rm ${g}/x.md`, `rm -rf ${g}`, `command rm ${g}/x.md`, `env rm ${g}/x.md`, `FOO=1 rm ${g}/x.md`,
+		`sudo rm ${g}/x.md`, `touch ${g}/x.md`, `chmod 000 ${g}/x.md`, `mkdir ${g}/sub`, `cp a.md ${g}/x.md`, `mv a.md ${g}/x.md`,
+		`mv ${g}/x.md /tmp/x.md`, `ln -s /tmp/a ${g}/x.md`, `truncate -s 0 ${g}/x.md`, `install a.md ${g}/x.md`, `rsync a.md ${g}/`,
+		`echo hi | tee ${g}/x.md`, `echo hi | tee -a ${g}/x.md`, `echo hi > ${g}/x.md`, `echo hi >> ${g}/x.md`, `echo hi >| ${g}/x.md`,
+		`dd if=a of=${g}/x.md`, `find ${g} -delete`, `find ${g} -exec rm {} +`, `fd -x rm {} . ${g}`, `ls ${g} | xargs rm`,
+		`sh -c 'rm ${g}/x.md'`, `bash -c "echo > ${g}/x.md"`, `python3 -c "open('${g}/x.md','w')"`, `perl -pi -e s/a/b/ ${g}/x.md`,
+		`S=~/.cache/agent-skills/todos; rm $S/r-app/goals/x.md`, `cd ${g} && rm x.md`, `cd ${g} && touch x.md`, `cd ${g}; tee x.md`,
+		...viaProject,
+	];
+	const missed = writes.filter((c) => !agentWouldWriteGoalStore("bash", { command: c }));
+	expect(missed).toEqual([]);
+	const reads = [`cat ${g}/x.md`, `rg draft ${g}`, `ls ${g}`, `head -5 ${g}/x.md`, `ls ${g} 2>/dev/null`, `ls ${p}`, `cat ${p}/TODO.md`];
+	expect(reads.filter((c) => agentWouldWriteGoalStore("bash", { command: c }))).toEqual([]);
+});

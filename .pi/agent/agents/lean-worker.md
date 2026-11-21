@@ -4,6 +4,8 @@ description: "Lean implementation agent for /drive Builders: no ambient extensio
 aliases: lean, lean-builder
 acceptanceRole: writer
 thinking: medium
+timeoutMs: 900000
+maxTurns: 40
 systemPromptMode: replace
 inheritProjectContext: false
 inheritGlobalContext: false

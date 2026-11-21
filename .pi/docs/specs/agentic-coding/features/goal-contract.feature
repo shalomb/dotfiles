@@ -166,3 +166,32 @@ Feature: Goal Contract with a locked Done-check
     Scenario: close is another word for done
       When the Human Partner runs "/goal close"
       Then it behaves as "/goal done"
+
+  Rule: Locking asks one short question unless the Outcome Check is ambiguous
+
+    Scenario: A single-command check is locked with one Lock or Cancel
+      Given the draft Done-check has one command
+      When the Human Partner runs "/goal lock"
+      Then the only choices are "Lock" and "Cancel"
+      And the question names that command as the Outcome Check
+
+    Scenario: One agent suggestion is the named default
+      Given the draft Done-check has three commands
+      And the agent suggested exactly one of them as the Outcome Check
+      When the Human Partner runs "/goal lock"
+      Then the only choices are "Lock" and "Cancel"
+      And the question names the suggested command
+
+    Scenario: An ambiguous check offers at most three short choices
+      Given the draft Done-check has five long commands and no suggestion
+      When the Human Partner runs "/goal lock"
+      Then at most three commands are offered, each label 80 characters or fewer
+      And the command that is locked is stored in full
+
+  Rule: Checking the Done-check never changes the goal
+
+    Scenario: /goal check reports each command and changes nothing
+      Given the branch has an active goal
+      When the Human Partner runs "/goal check"
+      Then each command is reported PASS or FAIL with its time
+      And the goal file is unchanged

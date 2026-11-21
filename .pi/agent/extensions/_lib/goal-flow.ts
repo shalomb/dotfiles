@@ -13,6 +13,7 @@ import { lockPlan, shorten } from "./goal-lock.ts";
 import { GOAL_HELP } from "./goal-help.ts";
 import { type Dirent, existsSync, readFileSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { type Exec, type GoalEvent, appendGoalEvent, archiveGoal, findGoalById, uniqueGoalId, branchState, goalRefName, listGoals, loadGoal, loadGoalFile, readRecordedHash, recordCheckHash, recordTombstone, runChecks, runChecksAtCommit, saveGoal } from "./goal-io.ts";
 
 export interface Deps {
@@ -377,10 +378,12 @@ const LOCK_PREFIX = "Lock · Outcome Check: ";
 async function askLockWithOutcomeCheck(d: Deps, g: Goal, body: string): Promise<string[] | undefined> {
 	const plan = lockPlan(g.doneCheck);
 	if (plan.mode === "confirm") {
-		const picked = await d.ui.select(`Lock ${g.id}? Outcome Check: ${plan.label}\n${body}`, ["Lock", "Cancel"]);
-		return picked === "Lock" ? [plan.default] : undefined;
+		const lock = plan.warning ? "Lock anyway" : "Lock";
+		const warn = plan.warning ? `WARNING: ${plan.warning}\n` : "";
+		const picked = await d.ui.select(`Lock ${g.id}? Outcome Check: ${plan.label}\n${warn}${body}`, [lock, "Cancel"]);
+		return picked === lock ? [plan.default] : undefined;
 	}
-	const picked = await d.ui.select(`Lock ${g.id}? Pick the Outcome Check (tests the outcome from outside).\n${body}`, [...plan.options.map((o) => LOCK_PREFIX + o.label), "Cancel"]);
+	const picked = await d.ui.select(`Lock ${g.id}? Pick the Outcome Check (tests the outcome from outside).\n${plan.warning ? `WARNING: ${plan.warning}\n` : ""}${body}`, [...plan.options.map((o) => LOCK_PREFIX + o.label), "Cancel"]);
 	const hit = plan.options.find((o) => LOCK_PREFIX + o.label === picked);
 	return hit ? [hit.command] : undefined;
 }
@@ -516,6 +519,10 @@ const modeOf = (word: string | undefined): "scenic" | "motorway" | undefined => 
  * Refuses unless the goal is locked and its check record is intact. Resumes from the branch's checkpoint when one exists;
  * an explicit mode beats the mode saved in the checkpoint.
  */
+const DRIVE_RULES_PATH = ".pi/agent/drive-rules.md";
+/** The stable /drive rules: one file, read fresh so an edit reaches the next /drive. */
+const driveRules = (): string => readFileSync(fileURLToPath(new URL("../../drive-rules.md", import.meta.url)), "utf8").trim();
+
 export async function driveGoal(d: Deps, raw: string): Promise<void> {
 	const { goal: g, error } = load(d);
 	if (!g) return d.ui.notify(error === NO_GOAL ? `${NO_GOAL} /drive needs a locked goal.` : error!, "error");
@@ -544,11 +551,8 @@ export async function driveGoal(d: Deps, raw: string): Promise<void> {
 
 	const lines = [
 		"First load the `drive` skill and follow it.",
-		`Driving mode: ${mode}. You are a high-agency orchestrator: lock on to goal ${g.id} and drive it to a passing done_check. Between stops, never ask the user; decide, and log each decision in the checkpoint. Protect your context: delegate every code change to a Builder sub-agent, and edit scope files yourself only if the skill's Solo budget holds.`,
-		"Autonomy is bounded by reversibility. Work only on this goal branch and its worktrees, where every step can be undone, so do not ask permission for design, merge or rewrite decisions there. Hard stops (never done unprompted, not a question to ask): push, force operations, deleting branches or worktrees you did not create, writes outside the repo, `export` into $HOME, and any GPG signing failure (stop and ask the user to unlock).",
-		"Sub-agents: give each a deliberate profile and a clean context (not your context or tool calls); brief it with the outcome only. Each works in its own git worktree. Pick the cheapest model tier that fits the task (cheap, then mid, then strong; escalate only after a failed gate) and the lowest effort. Check RAM and CPU (`nproc`, `free -m`) before launching a cohort and cap parallel writers to what fits.",
-		"Merging: vet each Builder's work against the outcome you primed it with, starting with `drive_gate`. Rebase the Builder onto this branch, then fast-forward merge. Leave expensive reviews (the independent Verifier) to the end of the session.",
-		"Review: after each wave run a pre-mortem on your own position (what would make this green but wrong?) and test the answer with a scenario. If the goal or its key results need refining, record the proposal with `goal_propose` and in the checkpoint; never edit a locked goal. Continue with the next wave, repeating until done.",
+		`Driving mode: ${mode}. You are a high-agency orchestrator: lock on to goal ${g.id} and drive it to a passing done_check. The stable rules follow, from ${DRIVE_RULES_PATH}.`,
+		driveRules(),
 		`Write each Knowledge Checkpoint to ${cp} (create the directory). Start it with these three lines, verbatim, or it will be discarded:\nmode: ${mode}\ngoal: ${g.id}\nlock: ${hash}`,
 	];
 	if (saved) lines.push(

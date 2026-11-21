@@ -1,5 +1,10 @@
-import { describe, expect, test } from "bun:test";
-import { classifyRoad, parseHopCommit, replayHop } from "./replay";
+import { afterAll, describe, expect, test } from "bun:test";
+import { classifyRoad, gateCoverage, parseHopCommit, replayHop, runCheckAt, ungated } from "./replay";
+import { execFileSync } from "node:child_process";
+import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { VERIFY_SCHEDULE } from "./drive-guidance";
 import type { GateInput } from "./drive-gate";
 
 const CHECK = "bun test ./.pi/agent/extensions/_lib/kr.test.ts";
@@ -161,5 +166,92 @@ describe("road audit: base..head is checked after the commit", () => {
 	});
 	test("without a changed list the audit falls back to the old rules", async () => {
 		expect(await replayHop(motorway, { exitAtBase: 1, exitAtHead: 0, linesChanged: 5, touchedPaths: ["a.ts"] })).toEqual({ ok: true });
+	});
+});
+
+describe("gate coverage", () => {
+	const gl = (...r: object[]) => r.map((x) => JSON.stringify({ event: "drive_gate", ...x })).join("\n");
+	const hop = { sha: "c1937f6aaa", serves: "KR-3.6" };
+	test("@KR-3.6 gated hop", () => {
+		const r = gateCoverage([hop], gl({ head: "c1937f6aaa", verdict: "pass" }));
+		expect(r[0].gated).toBe(true);
+		expect(r[0].verdict).toBe("pass");
+	});
+	test("@KR-3.6 hop with no record is ungated", () => {
+		const r = gateCoverage([hop], gl({ head: "deadbee", verdict: "pass" }));
+		expect(ungated(r).map((h) => h.sha)).toEqual([hop.sha]);
+	});
+	test("@KR-3.6 rejected-only record does not count", () => {
+		expect(gateCoverage([hop], gl({ head: "c1937f6aaa", verdict: "reject" }))[0].gated).toBe(false);
+	});
+	test("@KR-3.6 short-sha prefix match", () => {
+		expect(gateCoverage([hop], gl({ head: "c1937f6", verdict: "warn" }))[0].gated).toBe(true);
+	});
+	test("@KR-3.6 malformed lines ignored", () => {
+		const log = `\nnot json\n{"event":"other","head":"c1937f6","verdict":"pass"}\n${gl({ head: "c1937f6", verdict: "pass" })}`;
+		expect(gateCoverage([hop], log)[0].gated).toBe(true);
+		expect(gateCoverage([hop], "garbage\n\n")[0].gated).toBe(false);
+	});
+	test("@KR-3.6 VERIFY_SCHEDULE covers commit, warn, arrival and stop", () => {
+		const w = VERIFY_SCHEDULE.map((s) => s.when).join("|");
+		for (const k of ["commit", "warn", "arrival", "stop"]) expect(w).toContain(k);
+		expect(VERIFY_SCHEDULE.length).toBe(4);
+	});
+});
+
+describe("runCheckAt @KR-3.4", () => {
+	const repo = mkdtempSync(join(tmpdir(), "kr34-repo-"));
+	const git = (...a: string[]) =>
+		execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", ...a], { cwd: repo, encoding: "utf8" }).trim();
+	git("init", "-q");
+	writeFileSync(join(repo, "a"), "1");
+	git("add", "a");
+	git("commit", "-qm", "one");
+	writeFileSync(join(repo, "a"), "2");
+	git("commit", "-qam", "two");
+	const sha = git("rev-parse", "HEAD~1");
+	afterAll(() => rmSync(repo, { recursive: true, force: true }));
+
+	test("own TMPDIR per run: litter cannot leak, all dirs cleaned", async () => {
+		const check = 'test ! -e "$TMPDIR/litter" && touch "$TMPDIR/litter"';
+		const a = await runCheckAt(repo, sha, check);
+		const b = await runCheckAt(repo, sha, check);
+		expect(a.exit).toBe(0);
+		expect(b.exit).toBe(0);
+		expect(a.tmpdir).not.toBe(b.tmpdir);
+		expect(existsSync(a.tmpdir)).toBe(false);
+		expect(existsSync(b.tmpdir)).toBe(false);
+		const wt = git("worktree", "list").split("\n");
+		expect(wt.length).toBe(1);
+	});
+
+	test("own TMPDIR run: timeout returns 124", async () => {
+		const r = await runCheckAt(repo, sha, "sleep 5", { timeoutMs: 200 });
+		expect(r.exit).toBe(124);
+		expect(existsSync(r.tmpdir)).toBe(false);
+	});
+});
+
+describe("review fixes", () => {
+	const hop = { sha: "c1937f6aaa0000", serves: "KR-3.6" };
+	const log = (head: string, verdict: string) => JSON.stringify({ event: "drive_gate", head, verdict });
+	test("@KR-3.6 gate coverage: a short head 'a' does not cover (review)", () => {
+		expect(gateCoverage([{ sha: "abcdef123456", serves: "x" }], log("a", "pass"))[0].gated).toBe(false);
+	});
+	test("@KR-3.6 gate coverage: verdict error or pending does not count (review)", () => {
+		expect(gateCoverage([hop], log("c1937f6", "error"))[0].gated).toBe(false);
+		expect(gateCoverage([hop], log("c1937f6", "pending"))[0].gated).toBe(false);
+	});
+	test("@KR-3.6 gate coverage: a record head longer than the hop sha does not cover (review)", () => {
+		expect(gateCoverage([{ sha: "c1937f6", serves: "x" }], log("c1937f6aaa0000", "pass"))[0].gated).toBe(false);
+	});
+	test("@KR-3.4 own TMPDIR: a bad base sha is blocked-at-base (review)", async () => {
+		const r = await runCheckAt(process.cwd(), "0000000deadbeef", "true");
+		expect(r.exit).toBeGreaterThanOrEqual(128);
+		const v = await replayHop(
+			{ sha: "x", serves: "KR-3.4", road: "motorway", check: "true", baseSha: "0000000", baseExit: 1, headGreen: true, gate: "n/a", lesson: "l" },
+			{ exitAtBase: r.exit, exitAtHead: 0, linesChanged: 1, touchedPaths: [] },
+		);
+		expect(v).toEqual({ ok: false, reason: "blocked-at-base" });
 	});
 });

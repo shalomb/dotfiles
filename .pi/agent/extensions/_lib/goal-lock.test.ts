@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { lockPlan, shorten } from "./goal-lock.ts";
+import { checkTier, lockPlan, shorten, unitOnly } from "./goal-lock.ts";
 
 const long = (n: string) => `bun test ./.pi/agent/extensions/_lib/${n.repeat(40)}.test.ts --timeout 120000 -t "some scenario name"`;
 
@@ -61,5 +61,45 @@ describe("lockPlan: pick only when ambiguous", () => {
 			expect(o.label.length).toBeLessThanOrEqual(80);
 			expect(cmds).toContain(o.command);
 		}
+	});
+});
+
+describe("above the unit tier @KR-1.2", () => {
+	test("test-runner invocations are unit; probes and integration/e2e are above @KR-1.2", () => {
+		for (const c of ["bun test ./a.test.ts", "npm test", "npm run test", "pytest -q", "uv run pytest x", "go test ./...", "cargo test", "jest", "vitest run", "make test-unit", "make test-fast"])
+			expect(checkTier(c)).toBe("unit");
+		for (const c of ["mygit status --porcelain", "test -x bin/x && bin/x --help", "make test-integration", "./e2e/run.sh", "test -f export.csv"])
+			expect(checkTier(c)).toBe("above");
+	});
+	test("unitOnly is true only when every command is unit @KR-1.2", () => {
+		expect(unitOnly(["bun test", "cargo test"])).toBe(true);
+		expect(unitOnly(["bun test", "test -f out.csv"])).toBe(false);
+		expect(unitOnly([])).toBe(false);
+	});
+	test("the plan carries a warning only when unit-only @KR-1.2", () => {
+		expect(lockPlan({ commands: ["bun test"] }).warning).toContain("none observes the outcome from outside");
+		expect(lockPlan({ commands: ["bun test", "pytest"] }).warning).toBeDefined();
+		expect(lockPlan({ commands: ["bun test", "test -f x"] }).warning).toBeUndefined();
+	});
+});
+
+describe("lockPlan: labels", () => {
+	// Scenario: goal lock labels are unique
+	test("goal lock labels are unique", () => {
+		const commands = ["a (3)", "a", "a"];
+		const p = lockPlan({ commands, outcomeChecks: [] });
+		expect(p.mode).toBe("pick");
+		if (p.mode !== "pick") return;
+		const labels = p.options.map((o) => o.label);
+		expect(new Set(labels).size).toBe(labels.length);
+		// the picked index maps back to the candidate at that index
+		expect(p.options.map((o) => o.command)).toEqual(commands);
+	});
+	test("long commands that differ only in the middle get distinct labels commands that differ only in the middle", () => {
+		const mk = (m: string) => `bun test ${m.repeat(60)} --timeout 1`;
+		const p = lockPlan({ commands: [mk("a"), mk("b"), mk("c")], outcomeChecks: [] });
+		if (p.mode !== "pick") throw new Error("expected pick");
+		expect(new Set(p.options.map((o) => o.label)).size).toBe(3);
+		expect(p.options.map((o) => o.command)).toEqual([mk("a"), mk("b"), mk("c")]);
 	});
 });

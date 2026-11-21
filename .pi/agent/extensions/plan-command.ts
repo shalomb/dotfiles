@@ -19,6 +19,32 @@
  */
 
 import type { ExtensionAPI } from "@mariozechner/pi-coding-agent";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { stateDir } from "./_lib/grill.ts";
+import { runCheck } from "./_lib/next-hop.ts";
+import { planWithStatus } from "./_lib/plan-roadmap.ts";
+
+const END_STATE_DOC = "docs/explanation/end-state-evolution.md";
+
+// Newest grill-me round file across sessions under the grill state dir (undefined if none).
+function newestHandoff(): string | undefined {
+	const root = stateDir(process.env, homedir());
+	if (!existsSync(root)) return undefined;
+	let best: { path: string; mtime: number } | undefined;
+	for (const s of readdirSync(root)) {
+		const d = join(root, s);
+		if (!statSync(d).isDirectory()) continue;
+		for (const f of readdirSync(d)) {
+			if (!f.endsWith(".md") || f.endsWith(".reply.md")) continue;
+			const p = join(d, f);
+			const mtime = statSync(p).mtimeMs;
+			if (!best || mtime > best.mtime) best = { path: p, mtime };
+		}
+	}
+	return best ? readFileSync(best.path, "utf8") : undefined;
+}
 
 // Planning produces artefacts: specs, ADRs, glossary, acceptance scenarios, diagrams.
 const DESIGN_DOC = /\.(md|mdx|markdown|rst|adoc|feature|mmd|mermaid|puml|plantuml|d2|dot)$/i;
@@ -74,17 +100,30 @@ export default function planModeExtension(pi: ExtensionAPI) {
           "info"
         );
 
-        // Optionally, inject a system prompt reminder for this turn
-        pi.sendMessage(
-          {
-            customType: "plan-mode-activated",
-            content:
-              "Plan mode activated. Focus on planning, design, requirements gathering, and research. " +
-              "Write design artefacts (specs, ADRs, glossary, .feature files) as docs-as-code. " +
-              "Do not modify code, config, or the system. Propose and discuss solutions instead.",
-            display: true,
+        const docPath = join(ctx.cwd, END_STATE_DOC);
+        const doc = existsSync(docPath) ? readFileSync(docPath, "utf8") : "";
+        // Non-blocking: KR checks run in the background; the instructions are sent when status is known.
+        const handoffText = newestHandoff();
+        void planWithStatus({ doc, handoffText, run: (c) => runCheck(c, ctx.cwd) }).then(
+          (plan) => {
+            ctx.ui.notify(
+              plan.offered ? "all key results green: replan offered" : `red key results: ${plan.red.join(", ") || "none parsed"}`,
+              "info"
+            );
+            pi.sendMessage(
+              {
+                customType: "plan-mode-activated",
+                content:
+                  "Plan mode activated. Focus on planning, design, requirements gathering, and research. " +
+                  "Write design artefacts (specs, ADRs, glossary, .feature files) as docs-as-code. " +
+                  "Do not modify code, config, or the system. Propose and discuss solutions instead.\n\n" +
+                  plan.instructions,
+                display: true,
+              },
+              { triggerTurn: false }
+            );
           },
-          { triggerTurn: false }
+          (e) => ctx.ui.notify(`KR status failed: ${String(e)}`, "error")
         );
       } else if (action === "off") {
         // Exit plan mode

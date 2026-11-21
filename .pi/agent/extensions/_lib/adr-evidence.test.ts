@@ -17,7 +17,9 @@ function repo(): { root: string; sha: string } {
   const root = tmp();
   const run = (a: string[]) => Bun.spawnSync(a, { cwd: root, stdout: "pipe" });
   run(["git", "init", "-q"]);
-  writeFileSync(join(root, "t.test.ts"), "");
+  writeFileSync(join(root, "t.test.ts"), `import { test, expect } from "bun:test";
+test("ok", () => expect(1).toBe(1));
+`);
   run(["git", "add", "."]);
   run(["git", "-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false", "commit", "-qm", "x"]);
   const sha = run(["git", "rev-parse", "HEAD"]).stdout.toString().trim();
@@ -112,5 +114,24 @@ describe("fails closed", () => {
   test("a heading inside a code fence does not end the section", () => {
     const f = adr("## Status\nAccepted\n## Evidence\n```\n# x\n```\n- commit: HEAD\n").failures;
     expect(f).toHaveLength(1);
+  });
+});
+
+describe("test: evidence runs the cited test", () => {
+  function withTest(body: string): string[] {
+    const { root } = repo();
+    writeFileSync(join(root, "cited.test.ts"), body);
+    const adrs = join(root, "adrs");
+    mkdirSync(adrs);
+    writeFileSync(join(adrs, "ADR-001-x.md"), "## Status\nAccepted\n## Evidence\n- test: cited.test.ts\n");
+    return checkDir(adrs, root).map((f) => f.reason);
+  }
+  // Scenario: test items run the cited test
+  test("test items run the cited test", () => {
+    const imp = `import { test, expect } from "bun:test";\n`;
+    expect(withTest(imp + `test("ok", () => expect(1).toBe(1));\n`)).toEqual([]);
+    expect(withTest(imp + `test("bad", () => expect(1).toBe(2));\n`)).toHaveLength(1);
+    expect(withTest(imp + `test.skip("skipped", () => expect(1).toBe(1));\n`)).toHaveLength(1);
+    expect(withTest("")).toHaveLength(1);
   });
 });

@@ -103,3 +103,9 @@ Implement a **Three-Stream Learning Loop with Proportional Telemetry and Cold-St
 In the goal loop ([ADR-012](ADR-012-intent-upstream-loop-runs-itself.md)) each hop writes one retro line (Forward Refinement: the next draft reads it). Its
 tripwires (key result not moved, repeated rejects, glovebox outgrowing progress, a contradicted key result or ADR,
 budget overrun) are Course Correction triggers: the loop stops and reorients instead of carrying on.
+
+## Amendment 2 (proposed 2026-11-20): lessons are typed and their reuse is measured
+
+Proposed; not yet accepted. Puts [principle](../principles.md) P7 into practice. Each `Lesson:` is typed (`rule`, `check`, `skill-edit`,
+`note`). A later hop names the lesson it used, or says none applied. Telemetry (KR-5.1) adds reject rate and hops per
+key result over time. If they do not fall across a leg, the loop reports "not learning" at the next stop.

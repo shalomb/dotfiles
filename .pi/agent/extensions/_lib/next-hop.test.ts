@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { nextStep, tail } from "./next-hop";
+import { nextStep, runCheck, tail } from "./next-hop";
 
 const H = "abc123";
 const red = (id: string) => ({ id, exit: 1 });
@@ -119,5 +119,37 @@ describe("hardening", () => {
 		expect(t.split("\n")).toEqual(["line 45", "line 46", "line 47", "line 48", "line 49"]);
 		expect(tail("x".repeat(5000), 5, 100).length).toBeLessThanOrEqual(100);
 		expect(tail("", 5)).toBe("");
+	});
+});
+
+describe("krStatus", () => {
+	test("runs each key result check via the injected runner and maps exits", async () => {
+		const { krStatus } = await import("./next-hop");
+		const md = "- **KR-1.1** a — check: `ok-cmd`\n- **KR-1.2** b — check: `bad-cmd`\n";
+		const seen: string[] = [];
+		const run = async (cmd: string) => {
+			seen.push(cmd);
+			return { exit: cmd === "ok-cmd" ? 0 : 3, out: "" };
+		};
+		expect(await krStatus(md, run)).toEqual([{ id: "KR-1.1", exit: 0 }, { id: "KR-1.2", exit: 3 }]);
+		expect(seen).toEqual(["ok-cmd", "bad-cmd"]);
+	});
+});
+
+describe("runCheck cwd", () => {
+	test("runs the check in the given directory", async () => {
+		const { mkdtempSync, writeFileSync, rmSync } = await import("node:fs");
+		const { tmpdir } = await import("node:os");
+		const { join } = await import("node:path");
+		const dir = mkdtempSync(join(tmpdir(), "kr-cwd-"));
+		const other = mkdtempSync(join(tmpdir(), "kr-other-"));
+		try {
+			writeFileSync(join(dir, "marker"), "");
+			expect((await runCheck("test -f marker", dir)).exit).toBe(0);
+			expect((await runCheck("test -f marker", other)).exit).not.toBe(0);
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+			rmSync(other, { recursive: true, force: true });
+		}
 	});
 });

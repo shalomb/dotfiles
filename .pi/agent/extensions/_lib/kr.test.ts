@@ -73,3 +73,18 @@ test("end-state file has 10 key results and its approved hash", () => {
 	const approved = md.match(/^Approved: \S+ ([0-9a-f]{16})$/m)![1];
 	expect(keyResultsHash(md)).toBe(approved);
 });
+
+// Scenario: the hash is the one the documented pipeline computes
+// Authority: docs/explanation/end-state-evolution.md documents `rg '^- \*\*KR-' <doc> | sha256sum | cut -c1-16`; code follows the doc.
+test("keyResultsHash matches documented pipeline", () => {
+	const md = "# G\n\n- **KR-1.1** one — check: `true`\n\n```\n- **KR-9.9** shown in a fence — check: `false`\n```\n\n- **KR-1.2** two — check: `true`\n";
+	const dir = Bun.spawnSync(["mktemp", "-d"]).stdout.toString().trim();
+	try {
+		const f = join(dir, "doc.md");
+		require("node:fs").writeFileSync(f, md);
+		const sh = Bun.spawnSync(["sh", "-c", `rg '^- \\*\\*KR-' ${f} | sha256sum | cut -c1-16`]);
+		expect(keyResultsHash(md)).toBe(sh.stdout.toString().trim());
+	} finally {
+		require("node:fs").rmSync(dir, { recursive: true, force: true });
+	}
+});
