@@ -10,7 +10,8 @@ export interface KeyResult {
 const KR_LINE = /^- \*\*KR-\d+\.\d+\*\*/;
 const KR_FULL = /^- \*\*(KR-\d+\.\d+)\*\* (.+?) — check: `(.+)`\s*$/;
 
-function krLines(markdown: string): string[] {
+// KR lines excluding those in fenced code blocks (for parseKeyResults).
+function krLinesExcludingFenced(markdown: string): string[] {
 	let fenced = false;
 	const out: string[] = [];
 	for (const line of markdown.split("\n")) {
@@ -20,9 +21,18 @@ function krLines(markdown: string): string[] {
 	return out;
 }
 
+// All KR lines including those in fenced code blocks (for keyResultsHash).
+function krLines(markdown: string): string[] {
+	const out: string[] = [];
+	for (const line of markdown.split("\n")) {
+		if (KR_LINE.test(line)) out.push(line);
+	}
+	return out;
+}
+
 export function parseKeyResults(markdown: string): KeyResult[] {
 	const out: KeyResult[] = [];
-	for (const line of krLines(markdown)) {
+	for (const line of krLinesExcludingFenced(markdown)) {
 		const m = KR_FULL.exec(line);
 		if (m) out.push({ id: m[1], sentence: m[2], check: m[3] });
 	}
