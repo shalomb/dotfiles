@@ -1059,7 +1059,8 @@ test("/goal show <id> shows an archived goal", async () => {
 	notes = [];
 	expect(parseGoalArgs("show g-users-can-export-csv")).toEqual({ kind: "show-id", id: "g-users-can-export-csv" });
 	await runGoalCommand(deps(), "show g-users-can-export-csv");
-	expect(lastNote()).toMatch(/DROPPED · g-users-can-export-csv[\s\S]*Users can export CSV/);
+	expect(lastNote()).toContain("DROPPED · g-users-can-export-csv");
+	expect(lastNote()).toContain("Users can export CSV");
 	await runGoalCommand(deps(), "show g-nope");
 	expect(lastNote()).toMatch(/No goal g-nope/);
 });

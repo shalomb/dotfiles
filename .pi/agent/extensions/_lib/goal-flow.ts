@@ -2,6 +2,7 @@
 // Rule: only the handlers below that the human drives (start, lock, unlock, done, drop) change a goal's
 // state; the agent reaches proposeFromAgent only, which writes a draft and never locks.
 
+import { renderInvertedCard, type InvertedCardSection } from "./tui-card.ts";
 import {
 	type CheckSpec, type DraftFields, type Goal, type Result,
 	applyUnlock, lastLockedSpec, applyClose, applyLock, canLock, goalCheckHash, closeDecision, dropGoal, fillDraft, isEnvironmentFailure, newDraft,
@@ -193,28 +194,33 @@ async function integrityProblem(d: Deps, g: Goal): Promise<string | undefined> {
 const STATUS_GLYPH: Record<string, string> = { draft: "◌", active: "●", closed: "✔", dropped: "✘" };
 const STATUS_LABEL: Record<string, string> = { draft: "DRAFT", active: "LOCKED", closed: "CLOSED", dropped: "DROPPED" };
 
-/** The goal as a scannable card: header, outcome, then one titled block per section. */
+/** The goal as an inverted scannable HUD card: metadata and proof on top, outcome and status at the bottom. */
 export function summary(g: Goal): string {
 	const dc = g.doneCheck;
-	const list = (items: string[], mark: string) => (items.length ? items.map((i) => `│   ${mark} ${i}`) : ["│   (none)"]);
 	const lock = dc.lockedAt ? `locked ${dc.lockedAt} · red on base ${dc.baseCommit}` : "not locked";
-	const lines = [
-		`╭─ ${STATUS_GLYPH[g.status] ?? "?"} ${STATUS_LABEL[g.status] ?? g.status} · ${g.id}`,
-		"│",
-		`│  ${g.outcome}`,
-		"│",
-		`├─ Done-check · ${dc.kind} · ${lock}`,
-		...(dc.kind === "human" ? ["│   (human-confirm check: you confirm the outcome yourself)"] : dc.commands.map((c) => `│   $ ${c}`)),
-		...(dc.outcomeChecks.length ? [`│   ★ Outcome Check: ${dc.outcomeChecks.join(", ")}`] : []),
-		"├─ Anti-goals",
-		...list(g.antiGoals, "✗"),
-		"├─ Scope",
-		...list(g.scopeAnchors, "▸"),
-		"├─ Specs",
-		...list(g.specLinks, "↗"),
+	const checkItems = dc.kind === "human"
+		? ["(human-confirm check: you confirm the outcome yourself)"]
+		: dc.commands.map((c) => `$ ${c}`);
+	if (dc.outcomeChecks.length) {
+		checkItems.push(`★ Outcome Check: ${dc.outcomeChecks.join(", ")}`);
+	}
+
+	const sections: InvertedCardSection[] = [
+		{ title: "Specs", items: g.specLinks, glyph: "↗" },
+		{ title: "Scope", items: g.scopeAnchors, glyph: "▸" },
+		{ title: "Anti-goals", items: g.antiGoals, glyph: "✗" },
+		{ title: `Done-check · ${dc.kind} · ${lock}`, items: checkItems },
 	];
-	lines.push(g.closedBy ? `╰─ Closed ${g.closedAt} by ${g.closedBy}` : "╰─");
-	return lines.join("\n");
+
+	return renderInvertedCard({
+		status: g.status,
+		statusLabel: STATUS_LABEL[g.status] ?? g.status,
+		statusGlyph: STATUS_GLYPH[g.status] ?? "?",
+		id: g.id,
+		outcome: g.outcome,
+		sections,
+		closedInfo: g.closedBy ? `${g.closedAt} by ${g.closedBy}` : undefined,
+	});
 }
 
 /** Bare `/goal`: no goal → draft one from the conversation; draft → card + next step; locked → card + live check result. */
