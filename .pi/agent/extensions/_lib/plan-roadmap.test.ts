@@ -2,6 +2,7 @@
 // Spec: /plan closes the loop vision -> goal (docs/plans/goal-workflow/decision-tree.md rows plan.*).
 // RED: ./plan-roadmap.ts does not exist yet. Pure module: text in, text/values out; no fs, no TUI.
 import { expect, test } from "bun:test";
+import { renderRound } from "./grill";
 import { keyResultsHash, parseKeyResults } from "./kr";
 import { draftFirstGoal, offerReplan, proposeRoadmap, readHandoff, replanPrompt } from "./plan-roadmap";
 
@@ -17,11 +18,22 @@ const DOC = [
 const APPROVED = `Approved: 2026-01-01 ${keyResultsHash(DOC)}`;
 const DOC_APPROVED = DOC.replace("Approved: 2026-01-01 ", APPROVED);
 
-const HANDOFF = [
-	"# Handoff: next horizon", "",
-	"## Decisions", "- Ship the registry before the dashboard", "- Drop the legacy importer", "",
-	"## Terms", "- **Beacon**: a signed liveness ping", "",
-].join("\n");
+// Real /grill-me session file, built with grill.ts's own renderRound so the format cannot drift.
+// The recommended option is the ticked one ("[x]"), i.e. the answer the human accepted.
+// readHandoff(text|undefined) -> { found, decisions, terms }:
+//   decisions = label of the ticked option of each "## Qn [id] -- title" block (label only: no letter, no "(RECOMMENDED)", no tradeoff);
+//   terms     = each "## TERMS" entry as "Term: definition"; REVIEW body and unticked options are ignored.
+const HANDOFF = renderRound({
+	topic: "next horizon", stance: "long-horizon",
+	questions: [
+		{ id: "order", title: "What ships first?", context: ["Registry and dashboard compete for the same quarter."],
+			options: [{ label: "Dashboard first", tradeoff: "Visible sooner." }, { label: "Ship the registry before the dashboard", tradeoff: "Dashboard needs it." }], recommended: 1 },
+		{ id: "importer", title: "What happens to the importer?", context: ["Nothing calls it any more."],
+			options: [{ label: "Keep the legacy importer", tradeoff: "Costs upkeep." }, { label: "Drop the legacy importer", tradeoff: "Breaks old exports." }], recommended: 1 },
+	],
+	terms: [{ term: "Beacon", definition: "a signed liveness ping" }],
+	review: "DRAFT HANDOFF: registry first, importer dropped.",
+}, 1);
 
 const NEW = [
 	{ title: "Registry is trustworthy", krs: [
@@ -47,6 +59,7 @@ test("reads the grill handoff before drafting", () => {
 	const p = replanPrompt({ doc: DOC, handoff: h });
 	expect(p).toContain("Ship the registry before the dashboard");
 	expect(p).toContain("Beacon");
+	expect(h.decisions.join()).not.toMatch(/Dashboard first|RECOMMENDED|Visible sooner/);
 	const none = readHandoff(undefined);
 	expect(none).toEqual({ found: false, decisions: [], terms: [] });
 	expect(() => replanPrompt({ doc: DOC, handoff: none })).not.toThrow();
