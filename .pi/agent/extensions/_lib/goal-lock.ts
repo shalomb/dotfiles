@@ -45,9 +45,18 @@ function rank(command: string): number {
 /** Labels that stay unique: a clash is resolved by numbering the later ones. */
 function labelled(commands: string[]): { label: string; command: string }[] {
 	const seen = new Set<string>();
-	return commands.map((command, i) => {
+	return commands.map((command) => {
 		let label = shorten(command);
-		if (seen.has(label)) label = shorten(command, LABEL_MAX - 4).replace(/$/, ` (${i + 1})`);
+		if (seen.has(label)) {
+			// Keep trying suffixes until we find one that doesn't collide.
+			const base = shorten(command, LABEL_MAX - 5);
+			let suffix = 1;
+			label = `${base} (${suffix})`;
+			while (seen.has(label)) {
+				suffix++;
+				label = `${base} (${suffix})`;
+			}
+		}
 		seen.add(label);
 		return { label, command };
 	});
