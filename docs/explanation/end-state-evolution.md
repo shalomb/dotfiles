@@ -55,7 +55,7 @@ no longer matches. Compute it with:
 rg '^- \*\*KR-' docs/explanation/end-state-evolution.md | sha256sum | cut -c1-16
 ```
 
-Approved: 2026-11-17 dcc94f971e742190
+Approved: 2026-11-22 3620cfff85f40aa6
 
 ## Later, not now
 
