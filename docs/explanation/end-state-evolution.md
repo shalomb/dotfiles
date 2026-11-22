@@ -40,6 +40,7 @@ the repo root. The first red key result, in file order, is the next hop.
 ### O5. Autonomy is visible
 
 - **KR-5.1** Every hop logs the key result it targeted, whether it moved, and its tokens and time, and a summary reads that log back — check: `bun test ./.pi/agent/extensions/_lib/telemetry.test.ts`
+- **KR-5.2** Every card and prompt the car shows puts its status, outcome or question last, closest to the terminal prompt — check: `bun test ./.pi/agent/extensions/_lib/ask-user.test.ts -t inverted`
 
 ### O6. The docs do not lie
 
