@@ -77,3 +77,13 @@ vim.opt.wildmenu       = true
 vim.opt.wildmode       = "longest,list,full"
 
 -- https://github.com/nanotee/nvim-lua-guide
+
+-- cindent mis-indents bullets after "(...)"; text filetypes want plain autoindent
+vim.api.nvim_create_autocmd('FileType', {
+  group = vim.api.nvim_create_augroup('NoCindentText', { clear = true }),
+  pattern = { 'markdown', 'text', 'gitcommit' },
+  callback = function()
+    vim.opt_local.cindent = false
+    vim.opt_local.smartindent = false
+  end,
+})
