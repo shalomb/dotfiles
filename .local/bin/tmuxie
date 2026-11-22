@@ -30,9 +30,9 @@ if ! type -P tmux &> /dev/null; then
   exit 2
 fi
 
-# Preview command for fzf (uses {2} which holds the full path; POSIX [ compatible for /bin/sh)
+# Preview command for fzf ({2} holds the path; unquoted {2} avoids double-quoting by fzf)
 function get_preview_command() {
-  echo 'target="{2}"; if [ -z "$target" ]; then target="{}"; fi; if [ -f "$target/README.md" ]; then head -25 "$target/README.md"; elif [ -f "$target/README.rst" ]; then head -25 "$target/README.rst"; elif [ -f "$target/README.txt" ]; then head -25 "$target/README.txt"; elif [ -f "$target/readme.md" ]; then head -25 "$target/readme.md"; elif [ -d "$target" ]; then ls -la "$target" | head -25; else echo "No README found in $target"; fi'
+  echo 'target={2}; if [ -z "$target" ]; then target={}; fi; if [ -f "$target/README.md" ]; then head -25 "$target/README.md"; elif [ -f "$target/README.rst" ]; then head -25 "$target/README.rst"; elif [ -f "$target/README.txt" ]; then head -25 "$target/README.txt"; elif [ -f "$target/readme.md" ]; then head -25 "$target/readme.md"; elif [ -d "$target" ]; then ls -la "$target" | head -25; else echo "No README found in $target"; fi'
 }
 
 function in-tmux() {
