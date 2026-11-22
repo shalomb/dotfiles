@@ -137,9 +137,11 @@ function select_projects() {
       --preview="$preview_cmd" \
       --preview-window=right:50%:wrap \
       --bind="ctrl-/:toggle-preview" \
+      --bind="ctrl-u:preview-half-page-up" \
+      --bind="ctrl-d:preview-half-page-down" \
       --bind="ctrl-v:execute(bash -c '_tmuxie_view_target {2}')" \
       --bind="ctrl-p:execute(bash -c '_tmuxie_view_target {2}')" \
-      --footer="ENTER: open | CTRL-V/CTRL-P: zoom/page README | CTRL-/: toggle preview"
+      --footer="ENTER: open | CTRL-V: zoom | SHIFT-↑/↓ or C-u/C-d: scroll preview | C-/: toggle"
 }
 
 function _tmuxie_list_sessions() {
@@ -157,10 +159,12 @@ function select_sessions() {
       --preview="tmux capture-pane -t {1} -p" \
       --preview-window=right:50%:wrap \
       --bind="ctrl-/:toggle-preview" \
+      --bind="ctrl-u:preview-half-page-up" \
+      --bind="ctrl-d:preview-half-page-down" \
       --bind="ctrl-x:execute-silent(tmux kill-session -t {1})+reload(tmux list-sessions -F '#{session_name}	#{session_windows} win	#{?session_attached,● attached,○ detached}	#{t:session_activity}' 2>/dev/null | column -t -s $'\t')" \
-      --bind="ctrl-d:execute-silent(tmux kill-session -t {1})+reload(tmux list-sessions -F '#{session_name}	#{session_windows} win	#{?session_attached,● attached,○ detached}	#{t:session_activity}' 2>/dev/null | column -t -s $'\t')" \
+      --bind="ctrl-k:execute-silent(tmux kill-session -t {1})+reload(tmux list-sessions -F '#{session_name}	#{session_windows} win	#{?session_attached,● attached,○ detached}	#{t:session_activity}' 2>/dev/null | column -t -s $'\t')" \
       --bind="ctrl-l:execute(tmux run-shell -b 'sleep 0.2; tmux choose-tree -Zw')+abort" \
-      --footer="ENTER: attach | CTRL-L: tree view | CTRL-X/CTRL-D: kill | CTRL-/: toggle preview"
+      --footer="ENTER: attach | CTRL-L: tree view | CTRL-X: kill | SHIFT-↑/↓: scroll preview | C-/: toggle"
 }
 
 # Ensure the tmux server runs as a systemd user unit (outside this login's
