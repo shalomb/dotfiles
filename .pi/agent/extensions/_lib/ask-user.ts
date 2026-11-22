@@ -49,7 +49,8 @@ export function validate(qs: Question[]): ValidationError | undefined {
 }
 
 const title = (q: Question, extra = "") =>
-	[q.question + extra, ...q.options.map((o, i) => (o.description ? `${i + 1}. ${o.label} — ${o.description}` : ""))]
+	// Bottom-anchored: descriptions on top, the question last, closest to the prompt.
+	[...q.options.map((o, i) => (o.description ? `${i + 1}. ${o.label} — ${o.description}` : "")), q.question + extra]
 		.filter(Boolean)
 		.join("\n");
 const rows = (q: Question) => q.options.map((o, i) => `${i + 1}. ${o.label}`);
