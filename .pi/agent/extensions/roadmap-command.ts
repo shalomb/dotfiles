@@ -95,17 +95,21 @@ export default function (pi: ExtensionAPI) {
 					}
 					tui.requestRender();
 				})().catch(() => undefined);
-				const viewHeight = () => Math.max(8, (process.stdout.rows || 40) - 6);
+				// Overlay is 90% of the terminal; the footer (END STATE, Next, key help) is pinned
+				// so the bottom-anchored lines are always visible, and only the body scrolls.
+				const FOOTER = 3;
+				const viewHeight = () => Math.max(5, Math.floor((process.stdout.rows || 40) * 0.9) - FOOTER - 1);
 				let last = renderRoadmap(input, { width: 80, collapsed: state.collapsed });
 				return {
 					render(width: number): string[] {
 						const w = Math.max(30, width - 2);
 						last = renderRoadmap(input, { width: w, collapsed: state.collapsed, cursor: state.cursor, paint });
+						const bodyAll = last.lines.slice(0, -2);
 						const h = viewHeight();
-						const body = last.lines.slice(state.scroll, state.scroll + h);
-						const more = last.lines.length > h ? ` ${state.scroll + 1}-${Math.min(last.lines.length, state.scroll + h)}/${last.lines.length}` : "";
-						const help = theme.fg("dim", `↑↓ move · ⏎ fold · -/+ all · PgUp/PgDn · q close${more}`);
-						return [...body, help].map((l) => truncateToWidth(` ${l}`, width));
+						const body = bodyAll.slice(state.scroll, state.scroll + h);
+						const more = bodyAll.length > h ? ` · ${state.scroll + 1}-${Math.min(bodyAll.length, state.scroll + h)}/${bodyAll.length}` : "";
+						const help = theme.fg("dim", `↑↓ move · ⏎ fold · -/+ all · PgUp/PgDn${more} · q close`);
+						return [...body, ...last.lines.slice(-2), help].map((l) => truncateToWidth(` ${l}`, width));
 					},
 					handleInput(data: string): void {
 						const a = KEYS.find(([k]) => matchesKey(data, k as any) || data === k)?.[1];
