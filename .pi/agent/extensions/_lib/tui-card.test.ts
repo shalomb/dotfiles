@@ -57,3 +57,34 @@ describe("renderInvertedCard", () => {
 		expect(card).toContain("✔ CLOSED · g-kr-1.1");
 	});
 });
+
+describe("renderInvertedCard scannability", () => {
+	const card = renderInvertedCard({
+		status: "active",
+		statusLabel: "LOCKED",
+		statusGlyph: "●",
+		id: "g-x",
+		outcome: "Do the thing.",
+		sections: [
+			{ title: "Scope", items: ["a/", "b/"], glyph: "▸" },
+			{ title: "Specs", items: [] },
+			{ title: "Notes", items: ["plain"] },
+		],
+		nextAction: "/goal done",
+	});
+	const lines = card.split("\n");
+
+	it("opens on the first section, not a generic header bar", () => {
+		expect(lines[0]).toBe("┌─ Scope (2)");
+		expect(card).not.toContain("Context & Details");
+	});
+	it("collapses an empty section to one line", () => {
+		expect(lines).toContain("├─ Specs: none");
+		expect(card).not.toContain("(none)");
+	});
+	it("bullets every item and separates sections with a bare spine line", () => {
+		expect(lines).toContain("│    ▸ a/");
+		expect(lines).toContain("│    · plain");
+		expect(lines.filter((l) => l === "│").length).toBe(4);
+	});
+});

@@ -24,33 +24,24 @@ export interface InvertedCardOptions {
  * Ensures the primary focus (Status, ID, Outcome, and Next action) sits closest to the terminal prompt.
  */
 export function renderInvertedCard(opts: InvertedCardOptions): string {
-	const lines: string[] = ["┌─ Context & Details ─────────────────────────"];
+	// Scannable spine: one node per section, a bare spine line between nodes,
+	// counts on multi-item nodes, empty nodes on one line, every item bulleted.
+	const nodes: string[][] = opts.sections.map((sec) => {
+		if (!sec.items.length) return [`${sec.title}: none`];
+		const head = sec.items.length > 1 ? `${sec.title} (${sec.items.length})` : sec.title;
+		return [head, ...sec.items.map((item) => `${sec.glyph ?? "·"} ${item}`)];
+	});
+	nodes.push(["Outcome", opts.outcome]);
 
-	for (const sec of opts.sections) {
-		lines.push(`├─ ${sec.title}`);
-		if (!sec.items.length) {
-			lines.push("│   (none)");
-		} else {
-			for (const item of sec.items) {
-				const prefix = sec.glyph ? `${sec.glyph} ` : "";
-				lines.push(`│   ${prefix}${item}`);
-			}
-		}
-	}
-
-	lines.push("├─ Outcome");
-	lines.push(`│   ${opts.outcome}`);
-
-	const head = `${opts.statusGlyph} ${opts.statusLabel} · ${opts.id}`;
-	lines.push(`└─ ${head}`);
-
-	if (opts.closedInfo) {
-		lines.push(`   Closed ${opts.closedInfo}`);
-	}
-
-	if (opts.nextAction) {
-		lines.push(`→ Next: ${opts.nextAction}`);
-	}
-
+	const lines: string[] = [];
+	nodes.forEach(([head, ...items], i) => {
+		if (i > 0) lines.push("│");
+		lines.push(`${i === 0 ? "┌─" : "├─"} ${head}`);
+		for (const item of items) lines.push(`│    ${item}`);
+	});
+	lines.push("│");
+	lines.push(`└─ ${opts.statusGlyph} ${opts.statusLabel} · ${opts.id}`);
+	if (opts.closedInfo) lines.push(`   Closed ${opts.closedInfo}`);
+	if (opts.nextAction) lines.push(`→ Next: ${opts.nextAction}`);
 	return lines.join("\n");
 }
