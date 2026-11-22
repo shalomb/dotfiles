@@ -30,9 +30,9 @@ if ! type -P tmux &> /dev/null; then
   exit 2
 fi
 
-# Simple README preview for fzf
+# Preview command for fzf (uses {2} which holds the full path)
 function get_preview_command() {
-  echo "if [[ -f {}/README.md ]]; then head -20 {}/README.md; elif [[ -f {}/README.rst ]]; then head -20 {}/README.rst; elif [[ -f {}/README.txt ]]; then head -20 {}/README.txt; else echo 'No README found'; fi"
+  echo 'target="{2}"; if [[ -z "$target" ]]; then target="{}"; fi; if [[ -f "$target/README.md" ]]; then head -25 "$target/README.md"; elif [[ -f "$target/README.rst" ]]; then head -25 "$target/README.rst"; elif [[ -f "$target/README.txt" ]]; then head -25 "$target/README.txt"; elif [[ -d "$target" ]]; then ls -la "$target" | head -25; else echo "No README found in $target"; fi'
 }
 
 function in-tmux() {
@@ -88,26 +88,48 @@ function sessionize() {
   _tmuxie_log "sessionize: function completed"
 }
 
+function _tmuxie_list_projects() {
+  gum projects --format fzf 2>/dev/null | while IFS=$'\t' read -r full_path remote_url; do
+    [[ -z "$full_path" ]] && continue
+    display=""
+    if [[ "$remote_url" =~ github\.com[:/]([^/]+)/([^/.]+) ]]; then
+      display="${BASH_REMATCH[1]}/${BASH_REMATCH[2]}"
+    elif [[ "$full_path" =~ /oneTakeda/(.*) ]]; then
+      display="oneTakeda/${BASH_REMATCH[1]}"
+    elif [[ "$full_path" =~ /projects/([^/]+/[^/]+) ]]; then
+      display="${BASH_REMATCH[1]}"
+    else
+      display="${full_path##*/}"
+    fi
+    printf "%s\t%s\n" "$display" "$full_path"
+  done
+}
+
 function select_projects() {
   local preview_cmd
-  
   preview_cmd=$(get_preview_command)
   
-  # Get projects and pipe to fzf with README preview
-  gum projects --format simple | sed 's|~/||' | \
+  _tmuxie_list_projects | \
     fzf \
       --height=70% \
       --border \
       --reverse \
-      --prompt="Select project (README): " \
+      --delimiter=$'\t' \
+      --with-nth=1 \
+      --prompt="Select project: " \
       --preview="$preview_cmd" \
       --preview-window=right:50%:wrap \
       --bind="ctrl-/:toggle-preview" \
-      --header="README preview - Press Ctrl+/ to toggle"
+      --footer="ENTER: open project in tmux | CTRL-/: toggle preview"
+}
+
+function _tmuxie_list_sessions() {
+  tmux list-sessions -F '#{session_name}	#{session_windows} win	#{?session_attached,● attached,○ detached}	#{t:session_activity}' 2>/dev/null | \
+    column -t -s $'\t'
 }
 
 function select_sessions() {
-  tmux ls | \
+  _tmuxie_list_sessions | \
     fzf \
       --height=70% \
       --border \
@@ -115,7 +137,11 @@ function select_sessions() {
       --prompt="Select session: " \
       --preview="tmux capture-pane -t {1} -p" \
       --preview-window=right:50%:wrap \
-      --bind="ctrl-/:toggle-preview"
+      --bind="ctrl-/:toggle-preview" \
+      --bind="ctrl-x:execute-silent(tmux kill-session -t {1})+reload(tmux list-sessions -F '#{session_name}	#{session_windows} win	#{?session_attached,● attached,○ detached}	#{t:session_activity}' 2>/dev/null | column -t -s $'\t')" \
+      --bind="ctrl-d:execute-silent(tmux kill-session -t {1})+reload(tmux list-sessions -F '#{session_name}	#{session_windows} win	#{?session_attached,● attached,○ detached}	#{t:session_activity}' 2>/dev/null | column -t -s $'\t')" \
+      --bind="ctrl-l:execute(tmux run-shell -b 'sleep 0.2; tmux choose-tree -Zw')+abort" \
+      --footer="ENTER: attach | CTRL-L: tree view | CTRL-X/CTRL-D: kill | CTRL-/: toggle preview"
 }
 
 # Ensure the tmux server runs as a systemd user unit (outside this login's
@@ -133,15 +159,19 @@ case "${1-}" in -h|--help) ;; *) ensure_server ;; esac
 case "${1-}" in
   -l|--list)
     session=$(select_sessions)
-    session=${session%%:*}
+    session=$(echo "$session" | awk '{print $1}')
     echo "$session"
     tmux-attach "$session"
     exit $?
     ;;
   -s|--select)
     shift
-    session=$(select_projects)
-    sessionize "$session"
+    selected_line=$(select_projects)
+    if [[ -n "$selected_line" ]]; then
+      # If delimited by tab, second field is the full filesystem path
+      project_path="${selected_line#*$'\t'}"
+      sessionize "$project_path"
+    fi
     exit $?
     ;;
   -i|--interactive)
@@ -201,13 +231,23 @@ esac
 
 # Handle session name
 if [[ -n "${session_name:-}" ]]; then
-  # Check if session already exists first
-  if command tmux has-session -t "$session_name" 2>/dev/null; then
+  # Expand tilde and evaluate path
+  expanded_target=$(eval echo "$session_name")
+  
+  # If it is a directory path or relative path to a directory, canonicalize
+  if [[ -d "$expanded_target" ]]; then
+    target_dir=$(realpath "$expanded_target")
+    sessionize "$target_dir"
+  # Check if an existing tmux session matches the name directly
+  elif command tmux has-session -t "$session_name" 2>/dev/null; then
     tmux-attach "$session_name"
-  # Check if it's a project name
-  elif gum projects --format simple | grep -q "^${session_name}$"; then
-    # It's a project name, use it directly
-    sessionize "$session_name"
+  # Check if canonical basename of argument matches an existing tmux session
+  elif command tmux has-session -t "${session_name##*/}" 2>/dev/null; then
+    tmux-attach "${session_name##*/}"
+  # Check if it's a project name matching gum projects
+  elif gum projects --format simple | rg -q "(^|/)${session_name}$"; then
+    matched_project=$(gum projects --format simple | rg "(^|/)${session_name}$" | head -n 1)
+    sessionize "$matched_project"
   else
     # It's a session name, create session in current directory
     current_dir=$(pwd)
@@ -216,9 +256,10 @@ if [[ -n "${session_name:-}" ]]; then
       sessionize "$session_dir"
     else
       # Create session in current directory with the given name
-      tmux new-session -d -s "$session_name" -c "$current_dir" "bash -l"
+      canonical_name="${session_name##*/}"
+      tmux new-session -d -s "$canonical_name" -c "$current_dir" "bash -l"
       # Attach to the newly created session
-      exec tmux attach-session -t "$session_name"
+      exec tmux attach-session -t "$canonical_name"
     fi
   fi
 fi
