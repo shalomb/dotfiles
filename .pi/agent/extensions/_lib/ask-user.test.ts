@@ -94,3 +94,10 @@ test("without a signal behaviour is unchanged", async () => {
 	const r = await askQuestions(ui(["1. red"]), [q("Colour?", ["red", "blue"])]);
 	expect(r.answers[0].answer).toBe("red");
 });
+
+test("inverted: the select title lists option descriptions first and the question last", async () => {
+	const titles: string[] = [];
+	const spy: Ui = { select: async (t) => (titles.push(t), "1. red"), input: async () => undefined };
+	await askQuestions(spy, [q("Colour?", ["red", "blue"])]);
+	expect(titles[0].split("\n")).toEqual(["1. red — red desc", "2. blue — blue desc", "Colour?"]);
+});
