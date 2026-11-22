@@ -30,9 +30,9 @@ if ! type -P tmux &> /dev/null; then
   exit 2
 fi
 
-# Preview command for fzf ({2} holds the path; unquoted {2} avoids double-quoting by fzf)
+# Preview command for fzf with syntax highlighting ({2} holds the path)
 function get_preview_command() {
-  echo 'target={2}; if [ -z "$target" ]; then target={}; fi; if [ -f "$target/README.md" ]; then head -25 "$target/README.md"; elif [ -f "$target/README.rst" ]; then head -25 "$target/README.rst"; elif [ -f "$target/README.txt" ]; then head -25 "$target/README.txt"; elif [ -f "$target/readme.md" ]; then head -25 "$target/readme.md"; elif [ -d "$target" ]; then ls -la "$target" | head -25; else echo "No README found in $target"; fi'
+  echo 'target={2}; if [ -z "$target" ]; then target={}; fi; if [ -f "$target/README.md" ]; then bat --color=always --style=plain --line-range=:35 "$target/README.md" 2>/dev/null || head -35 "$target/README.md"; elif [ -f "$target/readme.md" ]; then bat --color=always --style=plain --line-range=:35 "$target/readme.md" 2>/dev/null || head -35 "$target/readme.md"; elif [ -f "$target/README.rst" ]; then bat --color=always --style=plain --line-range=:35 "$target/README.rst" 2>/dev/null || head -35 "$target/README.rst"; elif [ -f "$target/README.txt" ]; then head -35 "$target/README.txt"; elif [ -d "$target" ]; then eza --color=always -la --icons=always "$target" 2>/dev/null || ls -la "$target" | head -35; else echo "No README found in $target"; fi'
 }
 
 function in-tmux() {
