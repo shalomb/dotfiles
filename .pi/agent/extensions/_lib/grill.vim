@@ -39,3 +39,31 @@ nnoremap <buffer><silent> >> :call <SID>Reply()<CR>
 call cursor(1, 1)
 if search('^## ', 'W') | normal! zt
 endif
+
+function! s:ForceTheme() abort
+  " Override the global MyColorScheme autocmd from colorscheme.lua
+  if exists('#MyColorScheme')
+    autocmd! MyColorScheme
+  endif
+  lua << LUA
+    pcall(function()
+      require('everforest').setup({
+        background = 'soft',
+        transparent_background_level = 0,
+      })
+    end)
+    vim.cmd('colorscheme everforest')
+LUA
+endfunction
+
+if has('nvim')
+  " Clear the MyColorScheme group immediately upon sourcing -S
+  if exists('#MyColorScheme')
+    autocmd! MyColorScheme
+  endif
+  call s:ForceTheme()
+  augroup GrillThemeOverride
+    autocmd!
+    autocmd VimEnter * ++nested call s:ForceTheme()
+  augroup END
+endif
