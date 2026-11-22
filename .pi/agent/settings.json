@@ -23,13 +23,19 @@
   },
   "packages": [
     "npm:pi-background-tasks",
-    "npm:pi-lens",
+    {"source":"npm:pi-lens","extensions":[]},
     "npm:pi-powerline-footer",
     "npm:pi-smart-fetch",
     "npm:pi-subagents",
     "npm:pi-vimmode",
-    "npm:@tmustier/pi-usage-extension",
-    "npm:@narumitw/pi-tool",
+    {
+      "source": "npm:@tmustier/pi-usage-extension",
+      "extensions": []
+    },
+    {
+      "source": "npm:@narumitw/pi-tool",
+      "extensions": []
+    },
     "npm:pi-antigravity",
     "npm:pi-mobile",
     "git:github.com/microsoft/TokenEconomizer@c53a4a6dcdebaeb9df6fcaa5c7026f0401cd8f23"
@@ -51,7 +57,7 @@
   "extensionChangelogVersions": {
     "{\"source\":\"npm:pi-lens\",\"scope\":\"user\"}": "4.5.1",
     "{\"source\":\"npm:pi-powerline-footer\",\"scope\":\"user\"}": "0.22.0",
-    "{\"source\":\"npm:pi-subagents\",\"scope\":\"user\"}": "0.89.1",
+    "{\"source\":\"npm:pi-subagents\",\"scope\":\"user\"}": "0.89.2",
     "{\"source\":\"npm:@tmustier/pi-usage-extension\",\"scope\":\"user\"}": "0.10.2",
     "{\"source\":\"npm:@narumitw/pi-tool\",\"scope\":\"user\"}": "0.4.3"
   },
