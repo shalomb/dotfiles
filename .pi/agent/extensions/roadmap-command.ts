@@ -11,7 +11,7 @@ import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { matchesKey, truncateToWidth } from "@earendil-works/pi-tui";
 import { goalsDir, parseGoal, storeDir, type Goal } from "./_lib/goal.ts";
 import { keyResultsHash, parseKeyResults } from "./_lib/kr.ts";
-import { type Check, runCheck } from "./_lib/next-hop.ts";
+import type { Check } from "./_lib/next-hop.ts";
 import { type Action, initialCollapsed, navigate, type NavState } from "./_lib/roadmap-nav.ts";
 import { type GoalLite, type RoadmapInput, renderRoadmap, type Tone } from "./_lib/roadmap-view.ts";
 
@@ -64,11 +64,20 @@ export default function (pi: ExtensionAPI) {
 				let cancelled = false;
 				const paint = (t: Tone, s: string) => theme.fg(t, s);
 				// Run every key-result check in the background; the view shows ◌ until they land.
+				// pi runs on Node, not Bun: spawn through pi.exec, and never let a check crash pi.
+				const run = async (cmd: string): Promise<number> => {
+					try {
+						const r = await pi.exec("bash", ["-c", cmd], { cwd: root, timeout: 300_000 });
+						return r.killed ? 124 : r.code;
+					} catch {
+						return 126;
+					}
+				};
 				(async () => {
 					const results: Check[] = [];
 					for (const kr of parseKeyResults(md)) {
 						if (cancelled) return;
-						results.push({ id: kr.id, exit: (await runCheck(kr.check, root)).exit });
+						results.push({ id: kr.id, exit: await run(kr.check) });
 					}
 					if (cancelled) return;
 					input.results = results;
@@ -85,7 +94,7 @@ export default function (pi: ExtensionAPI) {
 						seeded = true;
 					}
 					tui.requestRender();
-				})();
+				})().catch(() => undefined);
 				const viewHeight = () => Math.max(8, (process.stdout.rows || 40) - 6);
 				let last = renderRoadmap(input, { width: 80, collapsed: state.collapsed });
 				return {
