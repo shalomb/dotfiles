@@ -8,6 +8,8 @@ return {
 
   -- colorschemes
   { "ellisonleao/gruvbox.nvim", priority = 1000, config = true },
+  { "navarasu/onedark.nvim", priority = 1000 },
+  { "neanias/everforest-nvim", priority = 1000 },
 
   { -- treesitter
     -- Migrated to the `main` branch: `master` is archived upstream and
