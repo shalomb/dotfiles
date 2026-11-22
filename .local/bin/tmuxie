@@ -111,7 +111,7 @@ function select_projects() {
   
   _tmuxie_list_projects | \
     fzf \
-      --height=70% \
+      --height=100% \
       --border \
       --reverse \
       --delimiter=$'\t' \
@@ -131,7 +131,7 @@ function _tmuxie_list_sessions() {
 function select_sessions() {
   _tmuxie_list_sessions | \
     fzf \
-      --height=70% \
+      --height=100% \
       --border \
       --reverse \
       --prompt="Select session: " \
