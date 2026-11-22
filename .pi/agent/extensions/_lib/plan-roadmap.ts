@@ -1,8 +1,8 @@
 // Pure logic for plan replan, handoff parsing, roadmap proposal, and goal drafting.
 // No fs, no TUI. Text in, text/values out.
 
-import { parseKeyResults } from "./kr";
-import { krStatus, runCheck } from "./next-hop";
+import { parseKeyResults } from "./plan-kr";
+import { krStatus, runCheck } from "./plan-kr";
 
 export interface KeyResultRef {
 	id: string;

@@ -15,6 +15,7 @@ locate.test.ts
 modern-cli-fix.test.ts
 modern-cli-message.test.ts
 persist.test.ts
+plan-kr.test.ts
 prompt-history.test.ts
 registry-find.test.ts
 registry-fts.test.ts
@@ -25,9 +26,9 @@ registry-pick.test.ts
 registry-resume.test.ts
 registry-roots.test.ts
 registry-spikes.test.ts
-registry.test.ts
 registry-ts.test.ts
 registry-worktree.test.ts
+registry.test.ts
 repo-skills.test.ts
 resume-id.test.ts
 scan-policy.test.ts

@@ -3,7 +3,7 @@
 // RED: ./plan-roadmap.ts does not exist yet. Pure module: text in, text/values out; no fs, no TUI.
 import { expect, test } from "bun:test";
 import { renderRound } from "./grill";
-import { keyResultsHash, parseKeyResults } from "./kr";
+import { keyResultsHash, parseKeyResults } from "./plan-kr";
 import { draftFirstGoal, offerReplan, proposeRoadmap, readHandoff, replanPrompt } from "./plan-roadmap";
 
 const DOC = [

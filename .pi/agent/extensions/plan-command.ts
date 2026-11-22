@@ -23,7 +23,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { stateDir } from "./_lib/grill.ts";
-import { runCheck } from "./_lib/next-hop.ts";
+import { runCheck } from "./_lib/plan-kr.ts";
 import { planWithStatus } from "./_lib/plan-roadmap.ts";
 
 const END_STATE_DOC = "docs/explanation/end-state-evolution.md";
