@@ -105,6 +105,23 @@ function _tmuxie_list_projects() {
   done
 }
 
+function _tmuxie_view_target() {
+  local target="$1"
+  if [ -z "$target" ]; then return 0; fi
+  if [ -f "$target/README.md" ]; then
+    bat --color=always --paging=always "$target/README.md"
+  elif [ -f "$target/readme.md" ]; then
+    bat --color=always --paging=always "$target/readme.md"
+  elif [ -f "$target/README.rst" ]; then
+    bat --color=always --paging=always "$target/README.rst"
+  elif [ -d "$target" ]; then
+    eza --color=always -la --icons=always "$target" | less -R
+  else
+    echo "No README found in $target" | less -R
+  fi
+}
+export -f _tmuxie_view_target 2>/dev/null || true
+
 function select_projects() {
   local preview_cmd
   preview_cmd=$(get_preview_command)
@@ -120,7 +137,9 @@ function select_projects() {
       --preview="$preview_cmd" \
       --preview-window=right:50%:wrap \
       --bind="ctrl-/:toggle-preview" \
-      --footer="ENTER: open project in tmux | CTRL-/: toggle preview"
+      --bind="ctrl-v:execute(bash -c '_tmuxie_view_target {2}')" \
+      --bind="ctrl-p:execute(bash -c '_tmuxie_view_target {2}')" \
+      --footer="ENTER: open | CTRL-V/CTRL-P: zoom/page README | CTRL-/: toggle preview"
 }
 
 function _tmuxie_list_sessions() {
