@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# gh-url - print a URL instead of launching a browser (for `gh ... --web`).
+#
+# Emits the URL as an OSC 8 hyperlink (clickable in terminals that support it)
+# and copies it to the local clipboard with OSC 52 (works over ssh). The plain
+# URL stays visible as text, so terminals without OSC support still show it.
+#
+# Setup: gh config set browser ~/.local/bin/gh-url   (or export GH_BROWSER)
+# tmux:  set -g set-clipboard on   (OSC 52);  recent tmux for OSC 8
+set -u
+
+url=${1:?usage: gh-url <url>}
+
+# -w is true even with no controlling terminal, so try to actually open it.
+out=/dev/stderr
+{ : >/dev/tty; } 2>/dev/null && out=/dev/tty
+
+{
+  printf '\e]8;;%s\e\\%s\e]8;;\e\\\n' "$url" "$url"
+  printf '\e]52;c;%s\a' "$(printf %s "$url" | base64 -w0)"
+} >"$out"
