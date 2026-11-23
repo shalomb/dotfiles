@@ -217,3 +217,6 @@ root/etc/dnsmasq.d/**/*.disabled
 .config/bash/bashrc.backup
 tmp/
 .worktrees/
+
+# gh: hosts.yml holds an oauth token; only config.yml is tracked
+.config/gh/hosts.yml*
