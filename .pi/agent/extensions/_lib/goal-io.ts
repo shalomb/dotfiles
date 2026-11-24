@@ -242,7 +242,8 @@ function resolvesIntoGoalStore(path: string): boolean {
 	try { return isGoalStorePath(join(realpathSync(cur), ...rest)); } catch { return true; }
 }
 
-const GOAL_STORE_IN_COMMAND = /agent-skills(?:\/todos)?(?![\w-])/;
+/** Names the store: agent-skills/todos, a bare agent-skills (a cd or a variable may lead into todos/), or a `..` path back out of a sibling. Other agent-skills folders (docs/) are not the store. */
+const GOAL_STORE_IN_COMMAND = /agent-skills(?:\/todos(?![\w-])|\/?(?![\w\/-])|\/\S*\.\.)/;
 /** A redirect target inside the store that names goal files (or is the store itself/a glob). */
 const GOAL_STORE_TARGET = /agent-skills\/todos(?:\/[^\s]*(?:goal|trajector)|\/[^\s]*[*?\[]|(?![\w\/]))/;
 /** The private ref of ADR-010: any command or path naming it is blocked for the agent, reads included. */

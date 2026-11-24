@@ -192,6 +192,23 @@ test("agentWouldWriteGoalStore lets reads with stderr redirects or fd dups throu
 	expect(agentWouldWriteGoalStore("bash", { command: `cat a >> ${dir}feat-x.md` })).toBe(true);
 });
 
+test("agentWouldWriteGoalStore lets shell writes to other agent-skills folders (docs library) through, but still fails closed on the store", () => {
+	const docs = "~/.cache/agent-skills/docs/report/2026-11-24-x/topology.html";
+	for (const command of [
+		`cp ~/Downloads/t.html ${docs}`,
+		`ln -sf ~/Downloads/t.html ${docs}`,
+		`for f in ${docs}; do rg -c x $f; done`,
+		`uv run python fix.py ${docs}`,
+	]) expect([command, agentWouldWriteGoalStore("bash", { command })]).toEqual([command, false]);
+	for (const command of [
+		"S=~/.cache/agent-skills; rm $S/todos/r-app/goals/x.md",
+		"cd ~/.cache/agent-skills && rm todos/r-app/goals/x.md",
+		"cd ~/.cache/agent-skills/ && rm todos/r-app/goals/x.md",
+		"rm ~/.cache/agent-skills/docs/../todos/r-app/goals/x.md",
+		"cp a ~/.cache/agent-skills/todos/r-app/goals/x.md",
+	]) expect([command, agentWouldWriteGoalStore("bash", { command })]).toEqual([command, true]);
+});
+
 // Contract section 1: all linked worktrees of one repo share one store.
 test("resolveRepo gives the same store from the main checkout and a linked worktree, and reports branch and head", async () => {
 	git("switch", "-q", "-c", "feat/export");
