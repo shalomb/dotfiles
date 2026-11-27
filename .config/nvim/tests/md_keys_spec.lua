@@ -1,0 +1,62 @@
+local K = require("config.md_keys")
+
+local function buf(lines)
+  local b = vim.api.nvim_create_buf(false, true)
+  vim.api.nvim_buf_set_lines(b, 0, -1, false, lines)
+  vim.api.nvim_set_current_buf(b)
+  return b
+end
+
+describe("md_keys.toggle_line", function()
+  it("ticks an open checkbox", function()
+    assert.are.equal("- [x] task", K.toggle_line("- [ ] task"))
+  end)
+  it("unticks a ticked checkbox (x or X)", function()
+    assert.are.equal("  * [ ] task", K.toggle_line("  * [x] task"))
+    assert.are.equal("1. [ ] task", K.toggle_line("1. [X] task"))
+  end)
+  it("turns a plain list item into an open checkbox", function()
+    assert.are.equal("- [ ] task", K.toggle_line("- task"))
+  end)
+  it("leaves non-list lines alone", function()
+    assert.are.equal("plain text", K.toggle_line("plain text"))
+  end)
+end)
+
+describe("md_keys.heading_jump", function()
+  local lines = { "# A", "text", "## B", "```", "# not a heading", "```", "### C" }
+  it("moves to the next heading, skipping fenced code", function()
+    buf(lines)
+    vim.api.nvim_win_set_cursor(0, { 2, 0 })
+    K.heading_jump(1)
+    assert.are.equal(3, vim.api.nvim_win_get_cursor(0)[1])
+    K.heading_jump(1)
+    assert.are.equal(7, vim.api.nvim_win_get_cursor(0)[1])
+  end)
+  it("moves to the previous heading", function()
+    buf(lines)
+    vim.api.nvim_win_set_cursor(0, { 7, 0 })
+    K.heading_jump(-1)
+    assert.are.equal(3, vim.api.nvim_win_get_cursor(0)[1])
+  end)
+  it("stays put with no heading in that direction", function()
+    buf(lines)
+    vim.api.nvim_win_set_cursor(0, { 1, 0 })
+    K.heading_jump(-1)
+    assert.are.equal(1, vim.api.nvim_win_get_cursor(0)[1])
+  end)
+end)
+
+describe("md_keys.attach", function()
+  it("maps ]q, [q and <leader>x buffer-locally", function()
+    local b = buf({ "- [ ] a" })
+    K.attach(b)
+    local lhs = {}
+    for _, m in ipairs(vim.api.nvim_buf_get_keymap(b, "n")) do
+      lhs[m.lhs] = true
+    end
+    assert.is_true(lhs["]q"])
+    assert.is_true(lhs["[q"])
+    assert.is_true(lhs[" x"])
+  end)
+end)
