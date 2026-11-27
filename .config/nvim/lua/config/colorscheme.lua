@@ -39,7 +39,7 @@ let g:gruvbox_transparent_bg = 1
 set termguicolors
 
 augroup MyColorScheme
-  autocmd VimEnter * ++nested colorscheme unokai
+  autocmd VimEnter * ++nested colorscheme habamax
   autocmd VimEnter * hi! Normal ctermbg=none guibg=none
   autocmd VimEnter * hi! NormalFloat ctermbg=none guibg=none
 augroup end
