@@ -2,7 +2,6 @@ a2a-agent.test.ts
 a2a-http.test.ts
 a2a-wire.test.ts
 acp-commit-guard.test.ts
-antigravity-prompt-shim.test.ts
 ask-user.test.ts
 backlog.test.ts
 changes-command.test.ts
