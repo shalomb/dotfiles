@@ -32,6 +32,11 @@ vim.diagnostic.config({
   },
 })
 
+-- Prose lint (write-good via none-ls: passive voice, weasel words) should not nag:
+-- no underline, no inline text. Signs stay; vim.diagnostic.open_float() shows detail.
+-- The namespace is created by none-ls under this name; creating it by name returns the same id.
+vim.diagnostic.config({ underline = false, virtual_text = false }, vim.api.nvim_create_namespace("none-ls-write-good"))
+
 -- Modern diagnostic signs configuration
 local signs = {
   Error = "✘",
