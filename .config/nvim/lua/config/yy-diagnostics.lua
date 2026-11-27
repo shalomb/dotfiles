@@ -33,9 +33,19 @@ vim.diagnostic.config({
 })
 
 -- Prose lint (write-good via none-ls: passive voice, weasel words) should not nag:
--- no underline, no inline text. Signs stay; vim.diagnostic.open_float() shows detail.
--- The namespace is created by none-ls under this name; creating it by name returns the same id.
-vim.diagnostic.config({ underline = false, virtual_text = false }, vim.api.nvim_create_namespace("none-ls-write-good"))
+-- no underline, no inline text. Signs, the location list and open_float() still show it.
+-- none-ls gives each source its own anonymous namespace, so filter by diagnostic source.
+local quiet_sources = { write_good = true, ["write-good"] = true }
+for _, name in ipairs({ "underline", "virtual_text" }) do
+  local handler = vim.diagnostic.handlers[name]
+  local show = handler.show
+  handler.show = function(namespace, bufnr, diagnostics, opts)
+    local loud = vim.tbl_filter(function(d)
+      return not quiet_sources[d.source or ""]
+    end, diagnostics)
+    return show(namespace, bufnr, loud, opts)
+  end
+end
 
 -- Modern diagnostic signs configuration
 local signs = {
