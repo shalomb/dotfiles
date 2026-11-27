@@ -10,6 +10,15 @@ return {
   { "ellisonleao/gruvbox.nvim", priority = 1000, config = true },
   { "navarasu/onedark.nvim", priority = 1000 },
   { "neanias/everforest-nvim", priority = 1000 },
+  -- trial set (Dotfyle top 2026); lazy = true: loaded on :colorscheme
+  { "catppuccin/nvim", name = "catppuccin", lazy = true },
+  { "folke/tokyonight.nvim", lazy = true },
+  { "rebelot/kanagawa.nvim", lazy = true },
+  { "rose-pine/neovim", name = "rose-pine", lazy = true },
+  { "EdenEast/nightfox.nvim", lazy = true },
+  { "sainnhe/gruvbox-material", lazy = true },
+  { "projekt0n/github-nvim-theme", name = "github-theme", lazy = true },
+  { "scottmckendry/cyberdream.nvim", lazy = true },
 
   { -- treesitter
     -- Migrated to the `main` branch: `master` is archived upstream and
