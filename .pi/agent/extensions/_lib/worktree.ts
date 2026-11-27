@@ -172,3 +172,37 @@ export async function addWorktreeForBranch(exec: Exec, cwd: string, branch: stri
 	if (add.code !== 0) return { ok: false, error: `git worktree add failed: ${add.stderr.trim()}` };
 	return { ok: true, dir, base: "(existing branch)", branch, status, commonRoot };
 }
+
+// ---- prime commit -------------------------------------------------------------------------
+// The brief travels in an EMPTY `wip(prime): <branch>` commit (no files touched). The first session
+// to enter the worktree reads it, then resets it away (`reset --soft HEAD~1`), so history stays clean.
+const PRIME_TRAILER = "Pi-Prime: v1";
+const PRIME_RE = /\n*Pi-Prime: v1\s*$/;
+
+/** Commit the brief as an empty WIP commit. `gitCfg` = extra leading `git` args (tests pass identity). */
+export async function primeWorktree(exec: Exec, dir: string, brief: string, gitCfg: string[] = []): Promise<{ ok: true; sha: string } | { ok: false; error: string }> {
+	const branch = (await exec("git", ["branch", "--show-current"], { cwd: dir })).stdout.trim() || "detached";
+	const c = await exec("git", [...gitCfg, "commit", "--allow-empty", "-q", "-m", `wip(prime): ${branch}`, "-m", `${brief.trim()}\n\n${PRIME_TRAILER}`], { cwd: dir });
+	if (c.code !== 0) return { ok: false, error: `prime commit failed: ${(c.stderr || c.stdout).trim()}` };
+	return { ok: true, sha: (await exec("git", ["rev-parse", "HEAD"], { cwd: dir })).stdout.trim() };
+}
+
+/** The brief held by HEAD when HEAD is an empty, marked prime commit; otherwise undefined. */
+export async function peekPrime(exec: Exec, dir: string): Promise<{ sha: string; brief: string } | undefined> {
+	const log = await exec("git", ["log", "-1", "--format=%H%x00%B"], { cwd: dir });
+	if (log.code !== 0) return undefined;
+	const [sha, body = ""] = log.stdout.split("\0");
+	if (!PRIME_RE.test(body)) return undefined;
+	const files = await exec("git", ["diff-tree", "--no-commit-id", "--name-only", "-r", "--root", "HEAD"], { cwd: dir });
+	if (files.code !== 0 || files.stdout.trim()) return undefined; // carries real work: never reset
+	const brief = body.replace(PRIME_RE, "").replace(/^[^\n]*\n+/, "").trim();
+	return { sha: sha.trim(), brief };
+}
+
+/** Reset the prime commit away. Refuses unless HEAD is still exactly that commit. Tree and index are kept. */
+export async function consumePrime(exec: Exec, dir: string, sha: string): Promise<{ ok: true } | { ok: false; error: string }> {
+	const head = (await exec("git", ["rev-parse", "HEAD"], { cwd: dir })).stdout.trim();
+	if (head !== sha) return { ok: false, error: `HEAD moved (${head.slice(0, 7)} != ${sha.slice(0, 7)}); prime commit left in place` };
+	const r = await exec("git", ["reset", "--soft", "HEAD~1"], { cwd: dir });
+	return r.code === 0 ? { ok: true } : { ok: false, error: `reset failed: ${r.stderr.trim()}` };
+}

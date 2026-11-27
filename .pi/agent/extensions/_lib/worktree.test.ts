@@ -4,7 +4,7 @@ import { execFileSync, execFile } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
-import { buildBrief, dirNameFor, findWorktree, parseWorktreeArgs, setupWorktree, type Exec } from "./worktree";
+import { buildBrief, consumePrime, dirNameFor, findWorktree, parseWorktreeArgs, peekPrime, primeWorktree, setupWorktree, type Exec } from "./worktree";
 
 const exec: Exec = (cmd, args, o) =>
 	new Promise((res) => execFile(cmd, args, { cwd: o?.cwd }, (e: any, stdout, stderr) => res({ code: e ? (e.code ?? 1) : 0, stdout, stderr })));
@@ -129,4 +129,49 @@ test("searchCandidates: ranks worktrees, branches and PRs; collapses by branch",
 	expect(r).toHaveLength(1);
 	expect(r[0]).toMatchObject({ kind: "worktree", dir: "/r/.worktrees/fix-login" });
 	expect(await searchCandidates(exec, "/r", "zzz")).toEqual([]);
+});
+
+// ---- prime commit: the brief travels in an empty WIP commit and is consumed (reset) on entry ----
+const commitCfg = ["-c", "user.name=t", "-c", "user.email=t@t", "-c", "commit.gpgsign=false"];
+
+test("primeWorktree writes an empty wip(prime) commit carrying the brief; peekPrime reads it back", async () => {
+	const r = await setupWorktree(exec, root, { branch: "feat/x" });
+	if (!r.ok) throw new Error(r.error);
+	const brief = buildBrief({ origin: root, base: "HEAD", branch: "feat/x", status: "", text: "do it" });
+	const p = await primeWorktree(exec, r.dir, brief, commitCfg);
+	expect(p).toMatchObject({ ok: true });
+	expect(git("-C", r.dir, "log", "-1", "--format=%s")).toBe("wip(prime): feat/x");
+	expect(git("-C", r.dir, "show", "--stat", "--format=", "HEAD")).toBe(""); // empty: no files tainted
+	const peek = await peekPrime(exec, r.dir);
+	expect(peek).toMatchObject({ sha: git("-C", r.dir, "rev-parse", "HEAD") });
+	expect(peek?.brief).toContain("do it");
+	expect(peek?.brief).not.toContain("Pi-Prime");
+});
+
+test("consumePrime resets the prime commit away, keeping the tree and index untouched", async () => {
+	const r = await setupWorktree(exec, root, { branch: "feat/x" });
+	if (!r.ok) throw new Error(r.error);
+	const before = git("-C", r.dir, "rev-parse", "HEAD");
+	await primeWorktree(exec, r.dir, "brief text", commitCfg);
+	writeFileSync(join(r.dir, "wip.txt"), "keep me");
+	const peek = (await peekPrime(exec, r.dir))!;
+	expect(await consumePrime(exec, r.dir, peek.sha)).toEqual({ ok: true });
+	expect(git("-C", r.dir, "rev-parse", "HEAD")).toBe(before);
+	expect(readFileSync(join(r.dir, "wip.txt"), "utf8")).toBe("keep me");
+	expect(await peekPrime(exec, r.dir)).toBeUndefined();
+});
+
+test("peekPrime ignores ordinary commits and a marked commit that is not empty; consumePrime refuses a moved HEAD", async () => {
+	const r = await setupWorktree(exec, root, { branch: "feat/x" });
+	if (!r.ok) throw new Error(r.error);
+	expect(await peekPrime(exec, r.dir)).toBeUndefined();
+	writeFileSync(join(r.dir, "f.txt"), "x");
+	git("-C", r.dir, "add", "f.txt");
+	git("-C", r.dir, ...commitCfg, "commit", "-q", "-m", "wip(prime): fake\n\nbody\n\nPi-Prime: v1");
+	expect(await peekPrime(exec, r.dir)).toBeUndefined(); // real work: never reset
+	git("-C", r.dir, "reset", "-q", "--hard", "HEAD~1");
+	await primeWorktree(exec, r.dir, "b", commitCfg);
+	const peek = (await peekPrime(exec, r.dir))!;
+	git("-C", r.dir, ...commitCfg, "commit", "-q", "--allow-empty", "-m", "feat: later");
+	expect(await consumePrime(exec, r.dir, peek.sha)).toMatchObject({ ok: false });
 });

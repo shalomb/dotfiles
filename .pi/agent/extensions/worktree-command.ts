@@ -5,6 +5,7 @@
  * Order matters: the Brief is appended as a user message BEFORE switchSession(); pi writes the
  * session file only once a message exists, and without a file open() falls back to process.cwd().
  * `/worktree <existing path|dir|branch> [instructions]` hops into that worktree; `back` returns to the parent session.
+ * New worktrees get an empty `wip(prime)` commit holding the brief (_lib/worktree.ts primeWorktree); entering one reads it, then resets it.
  * `back`, naming defaults and the extra guards are separate tickets (wt-back, wt-naming, wt-guards).
  */
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -14,7 +15,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { addWorktreeForBranch, buildBrief, findWorktree, searchCandidates, parseWorktreeArgs, setupWorktree } from "./_lib/worktree";
+import { addWorktreeForBranch, buildBrief, consumePrime, findWorktree, peekPrime, primeWorktree, searchCandidates, parseWorktreeArgs, setupWorktree } from "./_lib/worktree";
 
 const PICKER = join(dirname(fileURLToPath(import.meta.url)), "_lib", "worktree-picker.sh");
 const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
@@ -89,11 +90,21 @@ export default function (pi: ExtensionAPI) {
 
 			if (!r) r = await setupWorktree(exec, origin, { branch: p.branch!, base: p.base });
 			if (!r.ok) return ctx.ui.notify(`/worktree: ${r.error}`, "error");
+			const created = !!p.branch && !p.target && !p.search;
+			if (created) {
+				// The brief rides in an empty WIP commit; entry below reads it and resets it away.
+				const brief0 = buildBrief({ origin, base: r.base, branch: r.branch, parentSession: ctx.sessionManager.getSessionFile(), status: r.status, text: p.text });
+				const pc = await primeWorktree(exec, r.dir, brief0);
+				if (!pc.ok) return ctx.ui.notify(`/worktree: ${pc.error} (worktree kept at ${r.dir})`, "error");
+			}
 			if (r.status) ctx.ui.notify(`/worktree: origin has uncommitted changes; they are not in the worktree:\n${r.status}`, "warning");
 
 			const parentSession: string | undefined = ctx.sessionManager.getSessionFile();
 			const sm = SessionManager.create(r.dir, ctx.sessionManager.getSessionDir(), { parentSession });
-			const brief = buildBrief({ origin, base: r.base, branch: r.branch, parentSession, status: r.status, text: p.text });
+			const prime = await peekPrime(exec, r.dir);
+			const brief = prime
+				? prime.brief + (p.text && !created ? `\n\nAdditional instructions: ${p.text}` : "")
+				: buildBrief({ origin, base: r.base, branch: r.branch, parentSession, status: r.status, text: p.text });
 			sm.appendMessage({ role: "user", content: [{ type: "text", text: brief }], timestamp: Date.now() });
 			const file = sm.getSessionFile();
 			if (!file) return ctx.ui.notify("/worktree: could not create a session file", "error");
@@ -101,7 +112,12 @@ export default function (pi: ExtensionAPI) {
 			const res = await ctx.switchSession(file, {
 				withSession: async (c: any) => {
 					c.ui.notify(`/worktree: now in ${c.cwd} on ${r.branch}`, "info");
-					await c.sendUserMessage(p.text || "Begin.");
+					// Brief is already in the session file; only now drop the prime commit (a cancelled switch keeps it).
+					if (prime) {
+						const done = await consumePrime(exec, r.dir, prime.sha);
+						c.ui.notify(done.ok ? "/worktree: read the prime commit and reset it" : `/worktree: ${done.error}`, done.ok ? "info" : "warning");
+					}
+					await c.sendUserMessage(prime && created ? "Begin." : p.text || "Begin.");
 				},
 			});
 			if (res.cancelled) ctx.ui.notify("/worktree: switch cancelled (worktree was kept)", "error");
