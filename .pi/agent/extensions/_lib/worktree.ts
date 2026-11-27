@@ -2,7 +2,7 @@
  * Pure + git logic for /worktree (spec: .pi/docs/specs/worktree-cwd/spec.md). Tested in worktree.test.ts.
  * Slice 1 (hop core): --branch and --base flags, worktree under <common root>/.worktrees, shared exclude, brief.
  */
-import { appendFileSync, existsSync, mkdirSync, readFileSync } from "node:fs";
+import { appendFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { splitArgs } from "./args";
 
@@ -205,4 +205,36 @@ export async function consumePrime(exec: Exec, dir: string, sha: string): Promis
 	if (head !== sha) return { ok: false, error: `HEAD moved (${head.slice(0, 7)} != ${sha.slice(0, 7)}); prime commit left in place` };
 	const r = await exec("git", ["reset", "--soft", "HEAD~1"], { cwd: dir });
 	return r.code === 0 ? { ok: true } : { ok: false, error: `reset failed: ${r.stderr.trim()}` };
+}
+
+// ---- claim lock ---------------------------------------------------------------------------
+// Only one session may read-and-consume a prime. The claim is a file in a shadow of the worktree's
+// absolute path under $XDG_CACHE_HOME/pi/worktree-locks (nothing in the repo or .git). Stale after 10 min or a dead pid.
+export interface Claim { pid: number; at: number; token?: string }
+const CLAIM_TTL_MS = 10 * 60_000;
+
+function pidAlive(pid: number): boolean {
+	try { process.kill(pid, 0); return true; } catch (e: any) { return e?.code === "EPERM"; }
+}
+
+export function claimPrime(dir: string, o: { cacheHome?: string; pid?: number; now?: number } = {}): { ok: true; release: () => void } | { ok: false; holder: Claim } {
+	const cacheHome = o.cacheHome ?? process.env.XDG_CACHE_HOME ?? join(process.env.HOME ?? "~", ".cache");
+	const pid = o.pid ?? process.pid;
+	const now = o.now ?? Date.now();
+	const file = join(cacheHome, "pi", "worktree-locks", `${dir.replace(/^\/+/, "")}.lock`);
+	mkdirSync(dirname(file), { recursive: true });
+	const token = `${pid}-${now}-${Math.random().toString(36).slice(2)}`;
+	for (let attempt = 0; attempt < 2; attempt++) {
+		try {
+			writeFileSync(file, JSON.stringify({ pid, at: now, token } satisfies Claim), { flag: "wx" });
+			return { ok: true, release: () => { try { if ((JSON.parse(readFileSync(file, "utf8")) as Claim).token === token) rmSync(file); } catch { /* already gone */ } } };
+		} catch (e: any) {
+			if (e?.code !== "EEXIST") throw e;
+		}
+		let holder: Claim;
+		try { holder = JSON.parse(readFileSync(file, "utf8")) as Claim; } catch { holder = { pid: 0, at: 0 }; }
+		if (pidAlive(holder.pid) && now - holder.at < CLAIM_TTL_MS) return { ok: false, holder };
+		try { rmSync(file); } catch { /* raced with another cleaner; retry */ }
+	}
+	return { ok: false, holder: { pid: 0, at: now } };
 }

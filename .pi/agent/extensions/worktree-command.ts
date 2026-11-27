@@ -15,7 +15,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
 import { SessionManager } from "@earendil-works/pi-coding-agent";
-import { addWorktreeForBranch, buildBrief, consumePrime, findWorktree, peekPrime, primeWorktree, searchCandidates, parseWorktreeArgs, setupWorktree } from "./_lib/worktree";
+import { addWorktreeForBranch, buildBrief, claimPrime, consumePrime, findWorktree, peekPrime, primeWorktree, searchCandidates, parseWorktreeArgs, setupWorktree } from "./_lib/worktree";
 
 const PICKER = join(dirname(fileURLToPath(import.meta.url)), "_lib", "worktree-picker.sh");
 const q = (s: string) => `'${s.replace(/'/g, `'\\''`)}'`;
@@ -101,6 +101,10 @@ export default function (pi: ExtensionAPI) {
 
 			const parentSession: string | undefined = ctx.sessionManager.getSessionFile();
 			const sm = SessionManager.create(r.dir, ctx.sessionManager.getSessionDir(), { parentSession });
+			// One session at a time may read-and-consume the prime (claim lives under $XDG_CACHE_HOME, not in the repo).
+			const claim = claimPrime(r.dir);
+			if (!claim.ok) return ctx.ui.notify(`/worktree: another session (pid ${claim.holder.pid}) is entering ${r.dir}; try again in a moment`, "warning");
+			try {
 			const prime = await peekPrime(exec, r.dir);
 			const brief = prime
 				? prime.brief + (p.text && !created ? `\n\nAdditional instructions: ${p.text}` : "")
@@ -121,6 +125,7 @@ export default function (pi: ExtensionAPI) {
 				},
 			});
 			if (res.cancelled) ctx.ui.notify("/worktree: switch cancelled (worktree was kept)", "error");
+			} finally { claim.release(); }
 		},
 	});
 }

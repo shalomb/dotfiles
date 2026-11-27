@@ -4,7 +4,7 @@ import { execFileSync, execFile } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
-import { buildBrief, consumePrime, dirNameFor, findWorktree, parseWorktreeArgs, peekPrime, primeWorktree, setupWorktree, type Exec } from "./worktree";
+import { buildBrief, claimPrime, consumePrime, dirNameFor, findWorktree, parseWorktreeArgs, peekPrime, primeWorktree, setupWorktree, type Exec } from "./worktree";
 
 const exec: Exec = (cmd, args, o) =>
 	new Promise((res) => execFile(cmd, args, { cwd: o?.cwd }, (e: any, stdout, stderr) => res({ code: e ? (e.code ?? 1) : 0, stdout, stderr })));
@@ -174,4 +174,39 @@ test("peekPrime ignores ordinary commits and a marked commit that is not empty; 
 	const peek = (await peekPrime(exec, r.dir))!;
 	git("-C", r.dir, ...commitCfg, "commit", "-q", "--allow-empty", "-m", "feat: later");
 	expect(await consumePrime(exec, r.dir, peek.sha)).toMatchObject({ ok: false });
+});
+
+// ---- claim lock: one session at a time may read-and-consume a prime; locks shadow the worktree path under the XDG cache ----
+let cache: string;
+beforeEach(() => { cache = mkdtempSync(join(tmpdir(), "wt-cache-")); });
+afterEach(() => rmSync(cache, { recursive: true, force: true }));
+
+test("claimPrime: first claim wins, second is refused naming the holder; release frees it", () => {
+	const dir = "/home/u/repo/.worktrees/feat-x";
+	const a = claimPrime(dir, { cacheHome: cache, pid: process.pid });
+	expect(a.ok).toBe(true);
+	expect(existsSync(join(cache, "pi", "worktree-locks", "home/u/repo/.worktrees/feat-x.lock"))).toBe(true); // shadows the path
+	const b = claimPrime(dir, { cacheHome: cache, pid: process.pid });
+	expect(b).toMatchObject({ ok: false, holder: { pid: process.pid } });
+	if (a.ok) a.release();
+	expect(claimPrime(dir, { cacheHome: cache, pid: process.pid }).ok).toBe(true);
+});
+
+test("claimPrime: a dead holder or an expired claim is stale and taken over; a different worktree is independent", () => {
+	const dir = "/r/.worktrees/a";
+	const lock = join(cache, "pi", "worktree-locks", "r/.worktrees/a.lock");
+	claimPrime(dir, { cacheHome: cache, pid: 999999999 }); // pid that cannot exist
+	expect(claimPrime(dir, { cacheHome: cache, pid: process.pid }).ok).toBe(true);
+	writeFileSync(lock, JSON.stringify({ pid: process.pid, at: 1000 }));
+	expect(claimPrime(dir, { cacheHome: cache, pid: process.pid, now: 1000 + 11 * 60_000 }).ok).toBe(true); // live pid, but older than 10 min
+	expect(claimPrime("/r/.worktrees/b", { cacheHome: cache, pid: process.pid }).ok).toBe(true);
+});
+
+test("claimPrime: release only removes its own claim", () => {
+	const dir = "/r/.worktrees/c";
+	const a = claimPrime(dir, { cacheHome: cache, pid: process.pid });
+	const lock = join(cache, "pi", "worktree-locks", "r/.worktrees/c.lock");
+	writeFileSync(lock, JSON.stringify({ pid: process.pid, at: Date.now(), token: "someone-else" }));
+	if (a.ok) a.release();
+	expect(existsSync(lock)).toBe(true);
 });
