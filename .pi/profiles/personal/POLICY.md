@@ -1,0 +1,2 @@
+# Profile policy: personal
+- Decision models are allowed. Prefer `typesafe/jev-latest` (`models.getModelOfType("classifier", "typesafe", "jev-latest")`) as a cheap System 1 gate: triage failing tests (`choice`), risk-score diff hunks before `/review` (`score`), keep/drop over many items (`bool`), screenshot sanity (`bool` + image). One `classify()` per item, `Promise.all` over items, always check `stopReason`. A classifier never makes the final call on a destructive action; it only decides what is escalated to you.

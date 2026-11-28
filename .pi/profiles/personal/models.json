@@ -1,0 +1,7 @@
+{
+  "providers": {
+    "typesafe": {
+      "apiKey": "!sh -c '. $HOME/.config/jev/config && printf %s \"$JEV_API_KEY\"'"
+    }
+  }
+}

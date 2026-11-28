@@ -13,7 +13,8 @@ is the shared base. A profile symlinks to the base for everything shared and
 holds real files only for what must differ.
 
 ```
-~/.pi/agent/                 shared base (tracked in this repo under .pi/agent)
+~/.pi/agent/                 shared base (AGENTS.md etc. tracked in this repo under .pi/agent;
+                             extensions/skills are symlinks into pi-extensions and agent-skills)
 ~/.pi/profiles/work/         PI_CODING_AGENT_DIR for work
 ~/.pi/profiles/personal/     PI_CODING_AGENT_DIR for personal use
 ```
@@ -29,6 +30,8 @@ holds real files only for what must differ.
 | `models-store.json` | Models offered depend on the subscription (work: Bedrock, Copilot) |
 | `settings.json` model keys | `defaultProvider`, `defaultModel`, `enabledModels`, `modelThinkingLevels` |
 | `usage-extension-cache.json` | Usage counted per subscription |
+| `POLICY.md` | Per-profile rules for the agent (e.g. work: no decision/image models; personal: use Jev). Injected into the system prompt as `<profile_policy>` by the `profile-policy` extension (guards-system). Tracked here under `.pi/profiles/<name>/`, symlinked from the profile. |
+| `models.json` | Provider overrides that follow the subscription (personal: `typesafe.apiKey` as a `!command` reading `~/.config/jev/config`; no secret in the file). Tracked here, symlinked from the profile. |
 | `sessions/` | Optional. Keep apart if work history must not mix with personal |
 
 ## Shared (symlink to `~/.pi/agent/<name>`)
@@ -36,6 +39,10 @@ holds real files only for what must differ.
 `agents`, `extensions`, `prompts` (slash commands), `scripts`, `skills`,
 `roles`, `modes.json`, `keybindings.json`, `skill-tiers.json`, `AGENTS.md`,
 `npm`, `pi-*` state, `missions`, `trust.json`.
+
+`~/.pi/agent/AGENTS.md` is itself a symlink to `.pi/agent/AGENTS.md` in this
+repo, so the shared instructions cannot drift from git. Anything that must
+differ per profile goes in that profile's `POLICY.md`, never in `AGENTS.md`.
 
 Skills and roles resolve to the checkouts under
 `/media/psf/Home/projects/shalomb/` (`agent-skills`, `pi-moe`).
