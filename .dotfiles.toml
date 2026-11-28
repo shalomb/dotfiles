@@ -107,6 +107,9 @@ patterns = [
 include = [
     ".pi/agent/extensions/*",
     ".pi/agent/agents/*",
+    # shared agent instructions and per-profile policy are .md but must reach home
+    ".pi/agent/AGENTS.md",
+    ".pi/profiles/*/POLICY.md",
 ]
 
 # Directories to exclude completely
