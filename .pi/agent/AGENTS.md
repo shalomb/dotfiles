@@ -56,6 +56,27 @@
   keystrokes): `tmux-remote-control`. For non-interactive long-running
   commands use pi's `bg_run`, not tmux.
 
+## Codemode: code as a plan
+
+- Load the `codemode-patterns` skill when batching, filtering or discovering tools.
+- Two or more independent tool calls → one `codemode` script (`Promise.allSettled`),
+  never serial single calls.
+- Any output you will scan, grep or summarise (tests, logs, plans, `git log`, API
+  JSON) → run it via `tools.bash` inside a script and return only the relevant
+  slice. Never let raw bulk output into context.
+- Mechanical dependent chains (read → regex/JSON/exit-code decision → act) → one
+  script. Chains that need judgement stay as direct calls.
+- Discover unlisted/MCP tools with `searchTools()`/`describeTool()` inside the same
+  script; use `tool_search` only when the tool must stay declared for later turns.
+- Use `store()`/`load()` for cursors and per-item summaries in multi-turn loops
+  (`/next`, ralph, drive).
+- Not for long-running work (`bg_run`), never nested, reads before writes
+  (failures do not roll back), set `timeout_ms` on scripts that shell out. The
+  CLI guards (modern-cli, uv) apply inside scripts too.
+- Whether decision/image models (`models.classify`, `models.generateImages`) may be
+  used is profile-specific: obey the `<profile_policy>` section of the system
+  prompt (from `$PI_CODING_AGENT_DIR/POLICY.md`).
+
 ## Delegation and background work: use pi-native tools
 
 - Use pi's built-in extensions, not the `*-sub-agent`, `dispatching-parallel-agents`
