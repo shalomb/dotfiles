@@ -2,17 +2,19 @@ local E = require("config.editorial")
 
 describe("editorial mode", function()
   before_each(function()
+    if E.active() then E.disable(); vim.wait(100) end
+    vim.cmd("only!")
     vim.cmd("enew!")
     vim.wo.number, vim.wo.relativenumber, vim.wo.wrap = true, true, false
     vim.wo.cursorline, vim.wo.signcolumn, vim.wo.colorcolumn = true, "yes", "80"
     vim.o.laststatus, vim.o.showmode, vim.o.ruler = 2, true, true
     vim.o.scrolloff = 3
     vim.diagnostic.enable(true)
-    if E.active() then E.disable() end
   end)
 
   it("strips chrome and enables prose options when on", function()
     E.enable()
+    vim.wait(2000, function() return vim.wo.signcolumn == "no" end) -- zen opens its float on the next tick
     assert.is_true(E.active())
     assert.is_false(vim.wo.number)
     assert.is_false(vim.wo.relativenumber)
@@ -50,5 +52,54 @@ describe("editorial mode", function()
     E.toggle()
     assert.is_false(E.active())
     assert.is_true(vim.wo.number)
+  end)
+
+  it("dims by default, and proof mode enters without dimming", function()
+    E.enable()
+    assert.is_true(E.dimmed())
+    E.disable()
+    E.enable({ dim = false })
+    assert.is_true(E.active())
+    assert.is_false(E.dimmed())
+    assert.is_false(vim.wo.number)
+  end)
+
+  it("set_dim switches dimming while staying active", function()
+    E.enable()
+    E.set_dim(false)
+    assert.is_true(E.active())
+    assert.is_false(E.dimmed())
+    E.set_dim(true)
+    assert.is_true(E.dimmed())
+  end)
+
+  it("set_dim is a no-op when inactive", function()
+    E.set_dim(true)
+    assert.is_false(E.active())
+  end)
+
+  it("applies prose options to the zen float, not just the origin window", function()
+    E.enable()
+    vim.wait(300)
+    assert.is_false(vim.wo.number)
+    assert.is_true(vim.wo.wrap)
+  end)
+
+  it("does not error when the buffer has no treesitter parser", function()
+    vim.bo.filetype = "text"
+    E.enable()
+    vim.wait(300)
+    assert.is_true(E.active())
+  end)
+
+  it("resyncs when zen is closed behind its back", function()
+    E.enable()
+    vim.wait(300)
+    require("zen-mode").close()
+    vim.wait(300)
+    assert.is_false(E.active())
+    assert.is_true(vim.wo.number)
+    E.toggle()
+    assert.is_true(E.active())
   end)
 end)

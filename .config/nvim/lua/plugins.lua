@@ -173,7 +173,7 @@ return {
     dependencies = { "nvim-tree/nvim-web-devicons" },
   },
   -- editorial mode (lua/config/editorial.lua): centred column + paragraph dimming
-  { "folke/zen-mode.nvim",   lazy = true, cmd = "ZenMode",  opts = { window = { width = 80 }, plugins = { options = { enabled = false } } } },
+  { "folke/zen-mode.nvim",   lazy = true, cmd = "ZenMode",  opts = { window = { width = 80 }, plugins = { options = { enabled = false }, twilight = { enabled = false } } } },
   { "folke/twilight.nvim",   lazy = true, cmd = "Twilight", opts = { context = 0 } },
   { "takac/vim-hardtime",    lazy = true, event = "BufWinEnter" },
   { "tommcdo/vim-exchange",  lazy = true, event = "BufWinEnter" },
