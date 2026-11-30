@@ -1,0 +1,44 @@
+#!/bin/bash
+# nginx for http://idun/ (needs sudo): the agent-skills server on :80 (/r/, /src/,
+# /fs/, the Markdown /viewer/), the docs-system TLS origin on the Parallels
+# address, and the snippets in /etc/nginx/agent-skills.d. Restores root/etc,
+# validates with nginx -t, then reloads. Package nginx comes from apt/INIT.
+# Idempotent. DRY_RUN=1 prints instead of running. CHECK=1 only diffs repo vs
+# /etc and exits non-zero on drift (re-capture with: cp /etc/nginx/<f> root/etc/nginx/<f>).
+#
+# Several files are generated elsewhere and say "Do not edit": agent-skills.conf
+# and markdown-viewer.conf by agent-skills skills/understand/server, the docs-*
+# and canvas files by docs-system scripts. These are snapshots so the setup
+# survives a lost /etc; regenerate at the source, then re-capture here.
+#
+# NOT stored: the TLS key and cert (~/.config/docs-system/tls/idun.{key,crt}).
+# SECURITY: /fs/oneTakeda/ serves ~/oneTakeda to loopback, Parallels and the
+# tailnet. Access is the allow-list in agent-skills.conf; do not widen it.
+set -eu
+repo=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+run() { if [[ ${DRY_RUN:-0} == 1 ]]; then echo "+ $*"; else "$@"; fi; }
+
+files=(conf.d/00-docs-views.conf conf.d/agent-skills.conf conf.d/docs-system-idun-tls.conf)
+for f in "$repo"/root/etc/nginx/agent-skills.d/*.conf; do files+=("agent-skills.d/${f##*/}"); done
+
+if [[ ${CHECK:-0} == 1 ]]; then
+  drift=0
+  for f in "${files[@]}"; do
+    diff -u "/etc/nginx/$f" "$repo/root/etc/nginx/$f" || drift=1
+  done
+  exit $drift
+fi
+
+if [[ ${DRY_RUN:-0} != 1 ]] && ! command -v nginx >/dev/null; then
+  echo "nginx not installed yet; re-run 'make install' to finish nginx-idun" >&2
+  exit 0
+fi
+
+for f in "${files[@]}"; do
+  # agent-skills.d is user-owned so tools can drop snippets without sudo.
+  owner=root; [[ $f == agent-skills.d/* ]] && owner=$USER
+  run sudo install -D -m 0644 -o "$owner" -g "$owner" "$repo/root/etc/nginx/$f" "/etc/nginx/$f"
+done
+run sudo chown "$USER:$USER" /etc/nginx/agent-skills.d
+run sudo nginx -t
+run sudo systemctl reload nginx
