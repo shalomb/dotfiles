@@ -166,3 +166,15 @@ test("any mark in the box counts as a tick", () => {
 	const reply = doc.replace("[x] A. Last write", "[ ] A. Last write").replace("[ ] B. Field-level", "[*] B. Field-level");
 	expect(computeDelta(doc, reply).text).toContain('pick="B: Field-level merge." (changed from A)');
 });
+
+test("grill.vim applies the everforest colorscheme even after another is active", () => {
+	const dir = import.meta.dir;
+	const r = Bun.spawnSync([
+		"nvim", "--headless",
+		"-c", "colorscheme default",
+		"-S", `${dir}/grill.vim`,
+		"-c", "if g:colors_name !=# 'everforest' | cquit 1 | endif",
+		"-c", "qa",
+	]);
+	expect(r.exitCode).toBe(0);
+});
