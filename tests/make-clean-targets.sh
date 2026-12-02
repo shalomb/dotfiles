@@ -121,4 +121,39 @@ for t in podman-cleanup journal-cleanup vscode-server-cleanup agent-state-cleanu
   check "clean depends on $t" bash -c "make -n -f '$REPO/Makefile' clean 2>&1 | rg -q -- '$t|$(case $t in podman*) echo 'volume prune';; journal*) echo vacuum;; vscode*) echo 'cli/servers';; agent*) echo 'file-history';; esac)'"
 done
 
+# --- repo-artifact-cleanup: ignored .venv in repos; dry run unless APPLY=1
+printf '.venv/\n' >"$WR/.gitignore"; mkdir -p "$WR/.venv/lib"; echo x >"$WR/.venv/lib/a"
+run repo-artifact-cleanup
+check "repo-artifact-cleanup dry run keeps .venv"   test -f "$WR/.venv/lib/a"
+check "repo-artifact-cleanup dry run reports it"   rg -q -F "$WR/.venv" "$FIX/make.out"
+APPLY=1 run repo-artifact-cleanup
+check "repo-artifact-cleanup APPLY=1 removes .venv" test ! -e "$WR/.venv"
+
+# --- deep-cache-cleanup: aggressive regenerable sweep; dry run unless APPLY=1
+B=$HOME/.local/bin; mkdir -p "$B"
+for d in .bun ms-playwright pre-commit gopls agent-skills; do blob "$C/$d/x"; done
+blob "$HOME/.local/share/nvim/mason/pkg/x"; blob "$HOME/.local/share/nvim/copilot.lua/lsp/x"
+blob "$HOME/.local/state/.copilot/pkg/x"
+for v in 2.1.9 2.1.10; do blob "$HOME/.local/share/claude/versions/$v"; done
+for v in 1.13.5 1.14.6 1.15.6; do echo tf >"$B/terraform-$v"; done; ln -sf "$B/terraform-1.14.6" "$B/terraform"
+echo a >"$B/agy"; echo o >"$B/agy.123.old"
+PS=$HOME/.pi/agent/sessions/p; mkdir -p "$PS"; echo o >"$PS/old.jsonl"; touch -d '90 days ago' "$PS/old.jsonl"; echo n >"$PS/new.jsonl"
+run deep-cache-cleanup
+check "deep-cache-cleanup dry run deletes nothing"   test -d "$C/.bun" -a -f "$B/agy.123.old" -a -f "$PS/old.jsonl"
+check "deep-cache-cleanup dry run lists targets"     rg -q 'would remove.*\.bun' "$FIX/make.out"
+APPLY=1 run deep-cache-cleanup
+for d in .bun ms-playwright pre-commit gopls agent-skills; do check "deep-cache-cleanup wipes ~/.cache/$d" test ! -e "$C/$d"; done
+check "deep-cache-cleanup wipes nvim mason"          test ! -e "$HOME/.local/share/nvim/mason"
+check "deep-cache-cleanup wipes stray copilot.lua"   test ! -e "$HOME/.local/share/nvim/copilot.lua"
+check "deep-cache-cleanup wipes copilot state pkg"   test ! -e "$HOME/.local/state/.copilot/pkg"
+check "deep-cache-cleanup keeps newest claude only"  test -e "$HOME/.local/share/claude/versions/2.1.10" -a ! -e "$HOME/.local/share/claude/versions/2.1.9"
+check "deep-cache-cleanup keeps active terraform"    test -f "$B/terraform-1.14.6" -a -L "$B/terraform"
+check "deep-cache-cleanup drops other terraforms"    test ! -e "$B/terraform-1.13.5" -a ! -e "$B/terraform-1.15.6"
+check "deep-cache-cleanup drops agy.*.old"           test ! -e "$B/agy.123.old" -a -f "$B/agy"
+check "deep-cache-cleanup drops old pi sessions"     test ! -e "$PS/old.jsonl"
+check "deep-cache-cleanup keeps recent pi sessions"  test -f "$PS/new.jsonl"
+for t in repo-artifact-cleanup deep-cache-cleanup; do
+  check "clean depends on $t" bash -c "make -n -f '$REPO/Makefile' clean 2>&1 | rg -q -- '$(case $t in repo*) echo prune-repo-artifacts;; deep*) echo 'would remove';; esac)'"
+done
+
 exit $fail

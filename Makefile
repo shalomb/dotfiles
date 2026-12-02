@@ -275,7 +275,7 @@ update:  ## Update all components
 	make python-tools
 
 .PHONY: clean
-clean: nvim-cleanup cargo-cleanup go-cleanup apt-clean python-cleanup bfg-cleanup system-cleanup workspace-cleanup npm-cleanup local-cleanup worktree-cleanup tool-cache-cleanup podman-cleanup journal-cleanup vscode-server-cleanup agent-state-cleanup
+clean: nvim-cleanup cargo-cleanup go-cleanup apt-clean python-cleanup bfg-cleanup system-cleanup workspace-cleanup npm-cleanup local-cleanup worktree-cleanup tool-cache-cleanup podman-cleanup journal-cleanup vscode-server-cleanup agent-state-cleanup repo-artifact-cleanup deep-cache-cleanup
 
 # Age-based sweeps never fire on caches that are in constant use (go-build,
 # terraform plugin-cache), so those are capped by size instead.
@@ -286,6 +286,33 @@ AGENT_STATE_DAYS ?= 60
 STALE_DAYS ?= 90
 STALE_KEEP ?= dime|insight-center|takos|gmsgq|terraform|tec-man
 VSCODE_SERVERS_KEEP ?= 2
+SESSION_DAYS ?= 60
+ARTIFACT_ROOTS ?= $(HOME)/oneTakeda $(HOME)/workspaces $(HOME)/projects
+
+# The two targets below are the aggressive tier: dry run unless APPLY=1
+# (so `make clean` only reports them; `make clean APPLY=1` deletes).
+.PHONY: repo-artifact-cleanup deep-cache-cleanup
+repo-artifact-cleanup: ## Sweep gitignored .venv/node_modules/__pycache__ from repos+worktrees under ARTIFACT_ROOTS; APPLY=1 deletes
+	roots="$(wildcard $(ARTIFACT_ROOTS))"
+	[ -z "$$roots" ] || $(dir $(MAKEFILE))scripts/prune-repo-artifacts.sh $(if $(APPLY),--apply) $$roots
+
+deep-cache-cleanup: ## Wipe big regenerable caches/old binaries/pi sessions older than SESSION_DAYS; APPLY=1 deletes
+	zap() { for p in "$$@"; do [ -e "$$p" ] || [ -L "$$p" ] || continue; \
+		echo "$(if $(APPLY),removing,would remove) $$(du -sh "$$p" 2>/dev/null | cut -f1) $$p"; \
+		$(if $(APPLY),rm -rf "$$p",:); done; }
+	# Re-downloaded on demand (bun, playwright browsers, pre-commit envs, go tools, skills mirror)
+	zap $(HOME)/.cache/{.bun,ms-playwright,ms-playwright-go,pre-commit,goimports,gopls,agent-skills}
+	# nvim: mason reinstalls on launch; copilot.lua/ is a stray LSP dump, not the plugin (lazy/copilot.lua)
+	zap $(HOME)/.local/share/nvim/mason $(HOME)/.local/share/nvim/copilot.lua $(HOME)/.local/state/.copilot/pkg
+	# Superseded claude builds: keep newest only
+	zap $$(ls -1d $(HOME)/.local/share/claude/versions/* 2>/dev/null | sort -V | head -n -1)
+	# Self-update leftovers and every terraform-X.Y.Z except the one `terraform` points at
+	zap $(HOME)/.local/bin/agy.*.old
+	active=$$(readlink -f $(HOME)/.local/bin/terraform 2>/dev/null || true)
+	zap $$(ls -1 $(HOME)/.local/bin/terraform-[0-9]* 2>/dev/null | while read -r t; do [ "$$(readlink -f "$$t")" = "$$active" ] || echo "$$t"; done)
+	# pi sessions are append-only transcripts; old ones are rarely reopened
+	zap $$(fd -t f --changed-before $(SESSION_DAYS)d . $(HOME)/.pi/agent/sessions 2>/dev/null)
+	$(if $(APPLY),fd -t d -t e . $(HOME)/.pi/agent/sessions -X rmdir 2>/dev/null || true)
 
 .PHONY: disk-report
 disk-report: ## Read-only disk usage report of the usual hot spots (needs dust)
