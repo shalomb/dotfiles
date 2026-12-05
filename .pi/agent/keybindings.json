@@ -1,5 +1,14 @@
 {
   "$schema": "https://pi.dev/schemas/keybindings.schema.json",
-  "tui.editor.historyPrevious": ["ctrl+p", "up"],
-  "tui.editor.historyNext": ["ctrl+n", "down"]
+  "tui.editor.historyPrevious": [
+    "ctrl+p",
+    "up"
+  ],
+  "tui.editor.historyNext": [
+    "ctrl+n",
+    "down"
+  ],
+  "app.editor.external": [
+    "alt+g"
+  ]
 }
