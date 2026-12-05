@@ -16,6 +16,9 @@ clarify: assume
 ## Constraints
 <!-- Must / must not. Anti-goals. Scope fences. -->
 
+## Examples
+<!-- Concrete cases (given / when / then, or plain sentences). They become the scenarios this brief settles. -->
+
 ## Know
 <!-- Facts you are sure of. -->
 
