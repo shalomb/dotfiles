@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# pi-brief-pick — Ctrl+G brief picker for pi (popups-system brief extension).
+#   pi-brief-pick --templates DIR --vim BRIEF_VIM [--current] TARGET
+# Lists "↻ current brief" first (with --current), then every DIR/*.md by its frontmatter description.
+# A template is copied to TARGET (an existing TARGET is kept as brief.N.md); then the editor opens TARGET.
+# Esc exits 130 and changes nothing. Editor: $PI_GRILL_VIM, $VISUAL, $EDITOR, vi (same as /grill-me).
+set -euo pipefail
+
+templates= vim= current=0
+while (($#)); do
+	case $1 in
+	--templates) templates=$2; shift 2 ;;
+	--vim) vim=$2; shift 2 ;;
+	--current) current=1; shift ;;
+	*) break ;;
+	esac
+done
+target=${1:?usage: pi-brief-pick --templates DIR --vim BRIEF_VIM [--current] TARGET}
+editor=${PI_GRILL_VIM:-${VISUAL:-${EDITOR:-vi}}}
+
+field() { awk -v k="$1" 'NR==1&&$0!="---"{exit} NR>1&&$0=="---"{exit} index($0,k": ")==1{sub(k": *","");print;exit}' "$2"; }
+
+menu() {
+	if ((current)) && [[ -s $target ]]; then
+		printf '%s\t%-12s %s\n' "$target" "↻ current" "current brief ($(field kind "$target" || true))"
+	fi
+	local f
+	for f in "$templates"/*.md; do
+		[[ -e $f ]] || continue
+		printf '%s\t%-12s %s\n' "$f" "$(basename "$f" .md)" "$(field description "$f")"
+	done
+}
+
+pick=$(menu | fzf --delimiter='\t' --with-nth=2.. --no-sort --reverse --prompt='brief> ' \
+	--preview='bat -p --color=always -l md {1} 2>/dev/null || cat {1}' --preview-window=right,60%) || exit 130
+src=${pick%%$'\t'*}
+
+if [[ $src != "$target" ]]; then
+	mkdir -p "$(dirname "$target")"
+	if [[ -s $target ]]; then
+		n=1
+		while [[ -e ${target%.md}.$n.md ]]; do n=$((n + 1)); done
+		mv "$target" "${target%.md}.$n.md"
+	fi
+	cp "$src" "$target"
+fi
+exec "$editor" -S "$vim" "$target"
