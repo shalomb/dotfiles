@@ -8,7 +8,5 @@
     "ctrl+n",
     "down"
   ],
-  "app.editor.external": [
-    "alt+g"
-  ]
+  "app.editor.external": []
 }
