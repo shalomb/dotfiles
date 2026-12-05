@@ -54,6 +54,12 @@ ok "Esc exits non-zero" '[[ $rc != 0 ]]'
 ok "Esc leaves the brief untouched" 'cmp -s "$T/before" "$T/s/brief.md"'
 ok "Esc does not open the editor" '[[ ! -e $EDARGS ]]'
 
+rm -f "$T/s/"*; printf -- '---\nkind: behaviour\n---\n# Branch brief\n' >"$T/sugg.md"
+PICK="suggested" run --suggest "$T/sugg.md" "$T/s/brief.md"; rc=$?
+ok "suggestion is listed first" '[[ $(head -1 "$MENU") == *"suggested"* ]]'
+ok "picking the suggestion copies it to the target" 'cmp -s "$T/sugg.md" "$T/s/brief.md"'
+ok "picking the suggestion opens the editor" '[[ $rc == 0 && $(tail -1 "$EDARGS") == "$T/s/brief.md" ]]'
+
 rm -rf "$T"
 echo "pass=$pass fail=$fail"
 [[ $fail == 0 ]]

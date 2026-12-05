@@ -1,26 +1,30 @@
 #!/usr/bin/env bash
 # pi-brief-pick — Ctrl+G brief picker for pi (popups-system brief extension).
-#   pi-brief-pick --templates DIR --vim BRIEF_VIM [--current] TARGET
-# Lists "↻ current brief" first (with --current), then every DIR/*.md by its frontmatter description.
+#   pi-brief-pick --templates DIR --vim BRIEF_VIM [--current] [--suggest FILE] TARGET
+# Lists "★ suggested" (with --suggest: a deterministic suggestion, copied like a template) and "↻ current brief" first, then every DIR/*.md by its frontmatter description.
 # A template is copied to TARGET (an existing TARGET is kept as brief.N.md); then the editor opens TARGET.
 # Esc exits 130 and changes nothing. Editor: $PI_GRILL_VIM, $VISUAL, $EDITOR, vi (same as /grill-me).
 set -euo pipefail
 
-templates= vim= current=0
+templates= vim= current=0 suggest=
 while (($#)); do
 	case $1 in
 	--templates) templates=$2; shift 2 ;;
 	--vim) vim=$2; shift 2 ;;
 	--current) current=1; shift ;;
+	--suggest) suggest=$2; shift 2 ;;
 	*) break ;;
 	esac
 done
-target=${1:?usage: pi-brief-pick --templates DIR --vim BRIEF_VIM [--current] TARGET}
+target=${1:?usage: pi-brief-pick --templates DIR --vim BRIEF_VIM [--current] [--suggest FILE] TARGET}
 editor=${PI_GRILL_VIM:-${VISUAL:-${EDITOR:-vi}}}
 
 field() { awk -v k="$1" 'NR==1&&$0!="---"{exit} NR>1&&$0=="---"{exit} index($0,k": ")==1{sub(k": *","");print;exit}' "$2"; }
 
 menu() {
+	if [[ -n $suggest && -s $suggest ]]; then
+		printf '%s\t%-12s %s\n' "$suggest" "★ suggested" "suggested brief ($(field kind "$suggest" || true))"
+	fi
 	if ((current)) && [[ -s $target ]]; then
 		printf '%s\t%-12s %s\n' "$target" "↻ current" "current brief ($(field kind "$target" || true))"
 	fi
