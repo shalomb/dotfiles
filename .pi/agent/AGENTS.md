@@ -1,12 +1,7 @@
 # Global Instructions
 
-Shared by every pi profile (`$PI_CODING_AGENT_DIR` = `~/.pi/profiles/<name>`).
-
-## Precedence
-
-System/harness rules > profile `POLICY.md` > the autonomy charter > this file >
-the repo's `AGENTS.md`. Where the charter's risk zones say "act", act; this
-file only adds the asks listed under Non-negotiables.
+Shared by every pi profile. Engineering conventions; the operating contract
+(precedence, guards, output format, machine layout) is in `APPEND_SYSTEM.md`.
 
 ## Non-negotiables
 
@@ -67,10 +62,8 @@ skills. Parallel writers each get their own worktree.
 
 ## Gotchas
 
-- **tmux:** pi may run on its own socket (e.g. `moe`). To reach panes on the
-  user's default server, run the `tmux-remote-control` scripts with `TMUX`
-  unset (`env -u TMUX ...`). Before typing a slash command into another pi,
-  clear its input (`C-u`) and confirm with `tmux-read.sh`.
+- Before typing a slash command into another pi via tmux, clear its input
+  (`C-u`) and confirm with `tmux-read.sh`.
 - Time-box commands of unknown run time (`timeout 30s`). On timeout, find the
   cause and retry at most twice, then stop and report.
 
@@ -79,10 +72,3 @@ skills. Parallel writers each get their own worktree.
 Ask only for Red-zone actions or when a wrong guess is costly to undo. If the
 user is unavailable, make a best-effort decision and record why in the reply
 and the commit message.
-
-## Communication: bottom-line last
-
-- Invert summaries and reports: context and detail first, the most important
-  information (outcome, decision needed, next action) last, so the user sees
-  the takeaway at a glance at the bottom of the terminal without scrolling up.
-- End every reply with the takeaway or the question the user must answer.
