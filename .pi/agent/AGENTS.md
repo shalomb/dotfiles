@@ -58,6 +58,8 @@
 
 ## Codemode: code as a plan
 
+- Prefer `codemode` as the default way to call tools; fall back to direct
+  calls only for a single call or a step that needs judgement between calls.
 - Load the `codemode-patterns` skill when batching, filtering or discovering tools.
 - Two or more independent tool calls → one `codemode` script (`Promise.allSettled`),
   never serial single calls.
@@ -90,6 +92,13 @@
   - `fusion_*` for multi-model reasoning, research and validation.
 - Parallel writers still need isolation: give each its own worktree
   (`using-git-worktrees`).
+
+## Communication: bottom-line last
+
+- Invert summaries and reports: context and detail first, the most important
+  information (outcome, decision needed, next action) last, so the user sees
+  the takeaway at a glance at the bottom of the terminal without scrolling up.
+- End every reply with the takeaway or the question the user must answer.
 
 ## Ambiguity and time limits
 
