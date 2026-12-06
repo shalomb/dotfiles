@@ -1,97 +1,84 @@
 # Global Instructions
 
-- Always apply the `modern-cli-overrides` skill: use modern CLI tool replacements
-  (rg, fd, sg/ast-grep, jq/yq, httpie) instead of grep/find/curl/sed/awk whenever
-  available, before running any shell command that would otherwise use the
-  traditional tool.
-- Always apply the `git-commit-formatter` skill (ACP: Atomic Commit Protocol,
-  Conventional Commits) when forming any git commit.
-- For any coding or development work, load and apply the `test-driven-development`
-  and `farley-tdd` skills. Always establish proof that what you build is correct,
-  using the strongest option that fits: a failing test first; otherwise a
-  characterisation test, a spike followed by a test, or executable verification
-  (validate/plan/dry-run). If none applies, say why and what check replaces it.
-  Never claim work is done without running that proof
-  (see `verification-before-completion`). During the loop prefer the repo's fast
-  test target (e.g. `make test-unit`, `just test-fast`); do not run the full
-  suite on every edit.
-- Never bypass commit hooks (`--no-verify`, `SKIP=`, `HUSKY=0`, `core.hooksPath`
-  overrides). If a hook fails, fix the cause; if a hook seems wrong, ask the user.
-  Do not add hook or tooling files to shared repos to set up quality gates.
+Shared by every pi profile (`$PI_CODING_AGENT_DIR` = `~/.pi/profiles/<name>`).
 
-## Git: commit religiously, isolate with worktrees
+## Precedence
 
-- Apply ACP (`git-commit-formatter`) religiously. Git makes commits cheap and
-  reversible, so commit every self-contained, tested, single-purpose change as
-  soon as it is green. Never sit on uncommitted work or batch unrelated changes.
-  Tidy noisy history later with `smart-squash`.
-- Committing is always fine. **Pushing** depends on repo context (shared branch,
-  protected main, CI cost, ownership): check the repo's norms and ask if unsure.
-- Read `git-safety-guardrails` before any git operation (GPG signing on, no
-  interactive editors, prompts suppressed).
-- Use `using-git-worktrees` for feature work needing isolation, parallel
-  branches, sub-agent writers, or before executing a plan. Work in a worktree,
-  not by switching branches in the main checkout. Close out with the
-  cleanup step of `using-git-worktrees` and `branch-doctor`.
+System/harness rules > profile `POLICY.md` > the autonomy charter > this file >
+the repo's `AGENTS.md`. Where the charter's risk zones say "act", act; this
+file only adds the asks listed under Non-negotiables.
 
-## Skills to apply by situation
+## Non-negotiables
 
-- **Design/planning**: `design-thinking` (`/grill-me`) before creative work;
-  `to-tickets` to slice a plan; `todo-navigator` (`/next`) and
-  `ralph-build-agent` to run it; `architecture-decision-records` for
-  significant decisions.
-- **Debugging**: `systematic-debugging` before proposing any fix.
-- **Review**: `bart-adversarial-reviewer` (`/review`) before merging;
-  `receiving-code-review` before acting on feedback; `test-design-review` for
-  reviewing tests.
-- **Code exploration**: `codemap`, `ast-grep` (`sg`), `git-forensics`,
-  `git-repo-discovery`.
-- **Tooling**: `uv` instead of pip/venv; `justfile-assistant` for task runners;
-  `github-cli` for GitHub; `aws-cli`, `terraform-dev`, `tfc-api` for infra.
-- **Tasks/memory**: `todo-navigator` for backlog; `lessons-learned` and
-  `software-design-principles` to capture takeaways.
-- **Research/web**: `web-to-markdown` to ingest URLs/documents;
-  `native-web-search` for quick research.
-- **Interactive/long-running CLIs** (REPLs, debuggers, prompts needing
-  keystrokes): `tmux-remote-control`. For non-interactive long-running
-  commands use pi's `bg_run`, not tmux.
+- **Proof before done.** For code, load `test-driven-development` and
+  `farley-tdd`; use the strongest proof that fits: failing test first, else a
+  characterisation test, a spike then a test, or executable verification
+  (validate/plan/dry-run). For docs/specs/ADRs, proof is a render/lint/link
+  check plus a read-back against the request. If none applies, say why and what
+  replaces it. Never claim done without running it (`verification-before-completion`).
+  Prefer the repo's fast target (`make test-unit`, `just test-fast`) in the loop.
+- **Never bypass hooks** (`--no-verify`, `SKIP=`, `HUSKY=0`, `core.hooksPath`).
+  Fix the cause; if a hook seems wrong, ask. Don't add hook/tooling files to
+  shared repos.
+- **Commit religiously** with ACP (`git-commit-formatter`): each self-contained,
+  tested, single-purpose change as soon as it is green. Tidy with `smart-squash`.
+- **Pushing:** feature branches you own follow the charter (act + notify).
+  Shared, protected or default branches: check repo norms and ask.
+- **Worktrees** (`using-git-worktrees`) for feature work, parallel branches,
+  sub-agent writers, or before executing a plan; never switch branches in the
+  main checkout. Close out with its cleanup step and `branch-doctor`.
+- Read `git-safety-guardrails` before git operations that write (commit,
+  rebase, merge, push, tag).
+
+## Skill triggers (ordering the catalog can't express)
+
+- `design-thinking` (`/grill-me`) **before** creative or design work.
+- `systematic-debugging` **before** proposing any fix.
+- `bart-adversarial-reviewer` (`/review`) **before** merging;
+  `receiving-code-review` **before** acting on feedback.
+- `architecture-decision-records` for significant decisions.
+- Plans: `to-tickets` to slice, `todo-navigator` (`/next`) / `ralph-build-agent` to run.
+- For anything else, rely on the skill catalog and `skill_search`.
 
 ## Codemode: code as a plan
 
-- Prefer `codemode` as the default way to call tools; fall back to direct
-  calls only for a single call or a step that needs judgement between calls.
-- Load the `codemode-patterns` skill when batching, filtering or discovering tools.
-- Two or more independent tool calls → one `codemode` script (`Promise.allSettled`),
-  never serial single calls.
-- Any output you will scan, grep or summarise (tests, logs, plans, `git log`, API
-  JSON) → run it via `tools.bash` inside a script and return only the relevant
-  slice. Never let raw bulk output into context.
-- Mechanical dependent chains (read → regex/JSON/exit-code decision → act) → one
-  script. Chains that need judgement stay as direct calls.
-- Discover unlisted/MCP tools with `searchTools()`/`describeTool()` inside the same
-  script; use `tool_search` only when the tool must stay declared for later turns.
-- Use `store()`/`load()` for cursors and per-item summaries in multi-turn loops
-  (`/next`, ralph, drive).
-- Not for long-running work (`bg_run`), never nested, reads before writes
-  (failures do not roll back), set `timeout_ms` on scripts that shell out. The
-  CLI guards (modern-cli, uv) apply inside scripts too.
-- Whether decision/image models (`models.classify`, `models.generateImages`) may be
-  used is profile-specific: obey the `<profile_policy>` section of the system
-  prompt (from `$PI_CODING_AGENT_DIR/POLICY.md`).
+- Prefer `codemode` as the default way to call tools; use direct calls only for
+  a single call or when the next step needs judgement. Load `codemode-patterns`
+  when batching, filtering or discovering tools.
+- Output you will scan or summarise (tests, logs, plans, `git log`, API JSON):
+  filter inside the script and return only the relevant slice.
+- `store()`/`load()` for cursors in multi-turn loops (`/next`, ralph, drive).
+- Not for long-running work (`bg_run`); never nested; reads before writes
+  (failures don't roll back); set `timeout_ms` when shelling out.
 
-## Delegation and background work: use pi-native tools
+## Delegation
 
-- Use pi's built-in extensions, not the `*-sub-agent`, `dispatching-parallel-agents`
-  or `subagent-driven-development` skills:
-  - `bg_delegate` for read-only background investigation seeded with the
-    current conversation (retrieve with `bg_result`).
-  - `subagents_enable` then `subagent` for specialist, review or parallel work,
-    only when the request or instructions authorise delegation.
-  - `bg_run` for long-running commands (tests, builds, servers); don't poll,
-    wait for the completion notification.
-  - `fusion_*` for multi-model reasoning, research and validation.
-- Parallel writers still need isolation: give each its own worktree
-  (`using-git-worktrees`).
+Use pi-native tools (`bg_delegate`, `subagent`, `bg_run`, `fusion_*`), not the
+`*-sub-agent`, `dispatching-parallel-agents` or `subagent-driven-development`
+skills. Parallel writers each get their own worktree.
+
+## Profiles
+
+- Obey `$PI_CODING_AGENT_DIR/POLICY.md` (e.g. the work profile forbids
+  decision/image models).
+- Work profile: treat ticket, incident and customer text as sensitive; never
+  paste it into URLs, external tools or public repos, and redact PII in commits
+  and docs.
+
+## Gotchas
+
+- **tmux:** pi may run on its own socket (e.g. `moe`). To reach panes on the
+  user's default server, run the `tmux-remote-control` scripts with `TMUX`
+  unset (`env -u TMUX ...`). Before typing a slash command into another pi,
+  clear its input (`C-u`) and confirm with `tmux-read.sh`.
+- Time-box commands of unknown run time (`timeout 30s`). On timeout, find the
+  cause and retry at most twice, then stop and report.
+
+## Ambiguity
+
+Ask only for Red-zone actions or when a wrong guess is costly to undo. If the
+user is unavailable, make a best-effort decision and record why in the reply
+and the commit message.
 
 ## Communication: bottom-line last
 
@@ -99,12 +86,3 @@
   information (outcome, decision needed, next action) last, so the user sees
   the takeaway at a glance at the bottom of the terminal without scrolling up.
 - End every reply with the takeaway or the question the user must answer.
-
-## Ambiguity and time limits
-
-- Ask when instructions are ambiguous. If the user is unavailable, make a
-  best-effort decision and record why.
-- Time-box every command whose run time is unknown (e.g. `timeout 30s`). Give it
-  room to finish, but never let it hang.
-- On a timeout, find the cause and retry a few times at most, then stop and report.
-- Run long jobs in the background (`bg_run`) and wait for the completion notice.
