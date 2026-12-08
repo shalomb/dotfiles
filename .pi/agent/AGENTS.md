@@ -3,6 +3,11 @@
 Shared by every pi profile. Engineering conventions; the operating contract
 (precedence, guards, output format, machine layout) is in `APPEND_SYSTEM.md`.
 
+## Style
+
+- In chat replies, be extremely concise. Sacrifice grammar for the sake of
+  concision. (Docs, ADRs and commit bodies stay in full sentences.)
+
 ## Non-negotiables
 
 - **Proof before done.** For code, load `test-driven-development` and
