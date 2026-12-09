@@ -909,14 +909,14 @@ git commit -m "nvim: migrate from copilot.vim to zbirenbaum/copilot.lua" -m "Rep
 **Files:**
 - Test: `.config/dotfiles/tests/test_tmux.py` (or headless tmux pane verification)
 
-- [x] **Step 1: Verify `pass edit` in an isolated tmux test window**
+- [ ] **Step 1: Verify `pass edit` in an isolated tmux test window**
 
 Run in bash using `tmux-remote-control` scripts:
 1. Spawn a temporary tmux window running `nvim /dev/shm/pass.E2ETest123/test-entry.txt`.
 2. Verify `:lua print(vim.g.pass_redact_mode)` prints `true`, `:lua print(package.loaded['lazy'])` prints `nil`, `:lua print(#vim.lsp.get_clients())` prints `0`, and `:set undofile? swapfile?` prints `noundofile noswapfile`.
 3. Close the temporary window.
 
-- [x] **Step 2: Verify `copilot.lua` prose completion in an isolated tmux test window**
+- [ ] **Step 2: Verify `copilot.lua` prose completion in an isolated tmux test window**
 
 1. Spawn a temporary tmux window running `nvim /tmp/prose-e2e-test.md`.
 2. Enter insert mode (`iThe quick brown fox `), wait for `:Copilot status` to show attached `copilot` LSP client, verify `<C-l>` is buffer-mapped to `[copilot] accept suggestion`, and confirm accepting a suggestion inserts clean UTF-8 text without `<80>@7`.
