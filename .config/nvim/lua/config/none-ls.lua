@@ -49,12 +49,10 @@ nullls.setup {
     -- formatting.autoflake,
     -- formatting.autopep8,
     -- formatting.beautysh,
-    formatting.black.with { extra_args = {
-      "--fast"
-    } },
+    -- formatting.black, -- ruff formats via LSP
     -- formatting.fixjson,
     formatting.gofumpt,
-    formatting.isort,
+    -- formatting.isort,
     with_root_file(formatting.stylua, "stylua.toml"),
     -- formatting.prettier.with {
     --   extra_filetypes = { "toml", "solidity" },
@@ -75,20 +73,20 @@ nullls.setup {
 
     -- code_actions.gitsigns,
     -- diagnostics.actionlint,
-    diagnostics.ansiblelint,
+    -- diagnostics.ansiblelint,
     -- diagnostics.buf, -- protocol buffers
     -- diagnostics.cfn_lint,
-    diagnostics.checkmake,
+    -- diagnostics.checkmake,
     -- diagnostics.codespell,
     -- diagnostics.commitlint,
     -- diagnostics.curlylint, -- jinja, django, nunjucks templates
     -- diagnostics.djlint, -- html linter/formatter
     -- diagnostics.dotenv_linter,
-    diagnostics.editorconfig_checker.with {
-      extra_args = { "--disable", "max_line_length" }
-    },
+    -- diagnostics.editorconfig_checker.with {
+    --         extra_args = { "--disable", "max_line_length" }
+    -- },
     -- diagnostics.flake8,
-    diagnostics.gitlint,
+    -- diagnostics.gitlint,
     diagnostics.golangci_lint,
     -- diagnostics.hadolint,
     -- diagnostics.jshint,
@@ -105,7 +103,7 @@ nullls.setup {
     -- },
     -- diagnostics.markdownlint, -- Disabled due to persistent virtual text issues
     -- diagnostics.misspell,
-    diagnostics.mypy,
+    -- diagnostics.mypy,
     -- diagnostics.opacheck,
     -- diagnostics.perlimports,
     -- diagnostics.proselint, -- not found
@@ -116,7 +114,7 @@ nullls.setup {
     -- diagnostics.pylama,
     -- diagnostics.pylint, -- can be customized, see BUILTINS.md
     -- diagnostics.pyproject_flake8,
-    diagnostics.revive,
+    -- diagnostics.revive,
     -- diagnostics.rstcheck,
     -- diagnostics.ruff,
     -- diagnostics.semgrep,
@@ -125,15 +123,15 @@ nullls.setup {
     --   extra_args = { "--dialect", "postgres" }, -- change to your dialect
     -- }),
     -- diagnostics.standardjs,
-    diagnostics.staticcheck,
+    -- diagnostics.staticcheck,
     -- diagnostics.stylelint,
     diagnostics.tidy,
     diagnostics.todo_comments,
     diagnostics.trail_space,
-    diagnostics.vint,
+    -- diagnostics.vint,
     -- diagnostics.vulture,
     diagnostics.write_good, -- plugin missing
-    diagnostics.yamllint,
+    -- diagnostics.yamllint,
 
     hover.dictionary,
     hover.printenv,

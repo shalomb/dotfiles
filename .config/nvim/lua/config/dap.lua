@@ -20,7 +20,7 @@ end
 dap.adapters.python = function(callback, _config)
   callback({
     type = 'executable',
-    command = find_python(),
+    command = vim.fn.stdpath('data') .. '/mason/packages/debugpy/venv/bin/python',
     args = { '-m', 'debugpy.adapter' },
   })
 end

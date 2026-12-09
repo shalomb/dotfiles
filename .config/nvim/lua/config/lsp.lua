@@ -15,7 +15,7 @@ capabilities.offsetEncoding = { 'utf-16' }  -- resolves pyright/ruff encoding mi
 -- Must match mason.lua ensure_installed names
 
 local language_servers = {
-  "ansiblels",
+  -- "ansiblels",
   "bashls",
   "gopls",
   "jsonls",
@@ -25,7 +25,7 @@ local language_servers = {
   "rust_analyzer",
   "terraformls",
   "tflint",
-  "vimls",
+  -- "vimls",
   "yamlls",
 }
 
