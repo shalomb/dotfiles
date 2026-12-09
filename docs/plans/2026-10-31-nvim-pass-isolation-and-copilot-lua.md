@@ -59,7 +59,7 @@
   - `require("config.pass_redact").allowed_modules: string[]`
   - `require("config.core_keymaps").setup(): nil`
 
-- [ ] **Step 1: Write the failing behavioural test suite (`tests/pass_redact_spec.lua`)**
+- [x] **Step 1: Write the failing behavioural test suite (`tests/pass_redact_spec.lua`)**
 
 Create `/home/unop/.config/dotfiles/.config/nvim/tests/pass_redact_spec.lua`:
 
@@ -189,7 +189,7 @@ describe("pass edit cleanroom & state isolation (config.pass_redact)", function(
 end)
 ```
 
-- [ ] **Step 2: Run the headless test runner to verify `pass_redact_spec.lua` fails (RED)**
+- [x] **Step 2: Run the headless test runner to verify `pass_redact_spec.lua` fails (RED)**
 
 Run:
 ```bash
@@ -197,7 +197,7 @@ cd /home/unop/.config/dotfiles/.config/nvim && nvim --headless -u tests/minimal_
 ```
 Expected: FAIL (`module 'config.pass_redact' not found`).
 
-- [ ] **Step 3: Create `lua/config/core_keymaps.lua` and update `lua/config/zz-keymaps.lua`**
+- [x] **Step 3: Create `lua/config/core_keymaps.lua` and update `lua/config/zz-keymaps.lua`**
 
 Create `/home/unop/.config/dotfiles/.config/nvim/lua/config/core_keymaps.lua` containing the self-authored, zero-plugin navigation and text-editing keymaps:
 
@@ -290,7 +290,7 @@ return M
 
 In `/home/unop/.config/dotfiles/.config/nvim/lua/config/zz-keymaps.lua`, add `require("config.core_keymaps").setup()` near the top so normal sessions continue to get all core bindings alongside `which-key` and `telescope`.
 
-- [ ] **Step 4: Create `lua/config/pass_redact.lua`**
+- [x] **Step 4: Create `lua/config/pass_redact.lua`**
 
 Create `/home/unop/.config/dotfiles/.config/nvim/lua/config/pass_redact.lua`:
 
@@ -394,7 +394,7 @@ end
 return M
 ```
 
-- [ ] **Step 5: Guard `lua/config/before/persistent_undo.vim`, `init.lua`, and `lua/config/init.lua`**
+- [x] **Step 5: Guard `lua/config/before/persistent_undo.vim`, `init.lua`, and `lua/config/init.lua`**
 
 Update `/home/unop/.config/dotfiles/.config/nvim/lua/config/before/persistent_undo.vim`:
 
@@ -549,7 +549,7 @@ end
 LoadBundle('after', 'vim')
 ```
 
-- [ ] **Step 6: Run tests and verify `pass_redact_spec.lua` passes (GREEN)**
+- [x] **Step 6: Run tests and verify `pass_redact_spec.lua` passes (GREEN)**
 
 Run:
 ```bash
@@ -557,7 +557,7 @@ cd /home/unop/.config/dotfiles/.config/nvim && nvim --headless -u tests/minimal_
 ```
 Expected: PASS (all scenarios green, 0 failures, 0 errors).
 
-- [ ] **Step 7: Purge any historical `/dev/shm/pass.*` undo files, export dotfiles, and commit**
+- [x] **Step 7: Purge any historical `/dev/shm/pass.*` undo files, export dotfiles, and commit**
 
 ```bash
 rm -rf ~/.cache/nvim/undo/dev/shm/pass.*
@@ -584,7 +584,7 @@ git commit -m "nvim: isolate pass edit in zero-plugin cleanroom mode" -m "Skip l
   - `require("config.copilot").resolve_server_config(): { type: string, custom_server_filepath?: string }`
   - `require("config.copilot").setup(): nil`
 
-- [ ] **Step 1: Write the failing behavioural test suite (`tests/copilot_lua_spec.lua`)**
+- [x] **Step 1: Write the failing behavioural test suite (`tests/copilot_lua_spec.lua`)**
 
 Create `/home/unop/.config/dotfiles/.config/nvim/tests/copilot_lua_spec.lua`:
 
@@ -727,7 +727,7 @@ describe("zbirenbaum/copilot.lua migration & prose completion", function()
 end)
 ```
 
-- [ ] **Step 2: Run the headless test runner to verify `copilot_lua_spec.lua` fails (RED)**
+- [x] **Step 2: Run the headless test runner to verify `copilot_lua_spec.lua` fails (RED)**
 
 Run:
 ```bash
@@ -735,7 +735,7 @@ cd /home/unop/.config/dotfiles/.config/nvim && nvim --headless -u tests/minimal_
 ```
 Expected: FAIL (`github/copilot.vim` is still present in `plugins.lua` and `config.copilot` does not exist).
 
-- [ ] **Step 3: Create `lua/config/copilot.lua`**
+- [x] **Step 3: Create `lua/config/copilot.lua`**
 
 Create `/home/unop/.config/dotfiles/.config/nvim/lua/config/copilot.lua`:
 
@@ -852,7 +852,7 @@ end
 return M
 ```
 
-- [ ] **Step 4: Update `lua/plugins.lua`, `tests/minimal_init.lua`, and install `zbirenbaum/copilot.lua`**
+- [x] **Step 4: Update `lua/plugins.lua`, `tests/minimal_init.lua`, and install `zbirenbaum/copilot.lua`**
 
 In `/home/unop/.config/dotfiles/.config/nvim/lua/plugins.lua`, replace the entire `github/copilot.vim` block at the bottom with:
 
@@ -883,7 +883,7 @@ Then install `copilot.lua` headlessly via `lazy.nvim` and clean `copilot.vim`:
 nvim --headless "+Lazy! sync" +qa
 ```
 
-- [ ] **Step 5: Run the full headless Neovim test suite to verify GREEN**
+- [x] **Step 5: Run the full headless Neovim test suite to verify GREEN**
 
 Run:
 ```bash
@@ -891,7 +891,7 @@ cd /home/unop/.config/dotfiles/.config/nvim && nvim --headless -u tests/minimal_
 ```
 Expected: All spec files (`pass_redact_spec.lua`, `copilot_lua_spec.lua`, `diagrams_spec.lua`, `md_links_spec.lua`, `mermaid_block_spec.lua`, `mermaid_gallery_spec.lua`, `mermaid_port_spec.lua`, `mermaid_spec.lua`, `render_markdown_spec.lua`) PASS with 0 failures and 0 errors.
 
-- [ ] **Step 6: Export via `dotfile_manager` and commit**
+- [x] **Step 6: Export via `dotfile_manager` and commit**
 
 Remember that commit `7d500ae` (`fix(nvim): enable replace_keycodes for copilot Accept mapping`) on `develop` was the temporary broken commit on `plugins.lua`. Either drop/squash `7d500ae` or supersede it cleanly with the migration commit:
 
@@ -909,14 +909,14 @@ git commit -m "nvim: migrate from copilot.vim to zbirenbaum/copilot.lua" -m "Rep
 **Files:**
 - Test: `.config/dotfiles/tests/test_tmux.py` (or headless tmux pane verification)
 
-- [ ] **Step 1: Verify `pass edit` in an isolated tmux test window**
+- [x] **Step 1: Verify `pass edit` in an isolated tmux test window**
 
 Run in bash using `tmux-remote-control` scripts:
 1. Spawn a temporary tmux window running `nvim /dev/shm/pass.E2ETest123/test-entry.txt`.
 2. Verify `:lua print(vim.g.pass_redact_mode)` prints `true`, `:lua print(package.loaded['lazy'])` prints `nil`, `:lua print(#vim.lsp.get_clients())` prints `0`, and `:set undofile? swapfile?` prints `noundofile noswapfile`.
 3. Close the temporary window.
 
-- [ ] **Step 2: Verify `copilot.lua` prose completion in an isolated tmux test window**
+- [x] **Step 2: Verify `copilot.lua` prose completion in an isolated tmux test window**
 
 1. Spawn a temporary tmux window running `nvim /tmp/prose-e2e-test.md`.
 2. Enter insert mode (`iThe quick brown fox `), wait for `:Copilot status` to show attached `copilot` LSP client, verify `<C-l>` is buffer-mapped to `[copilot] accept suggestion`, and confirm accepting a suggestion inserts clean UTF-8 text without `<80>@7`.
