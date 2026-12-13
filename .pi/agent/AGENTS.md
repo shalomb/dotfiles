@@ -25,13 +25,20 @@ are hard for humans to parse.
 
 ## Non-negotiables
 
-- **Proof before done.** For code, load `test-driven-development` and
-  `farley-tdd`; use the strongest proof that fits: failing test first, else a
+- **Proof before done.** For code, load `test-driven-development`; use the
+  strongest proof that fits: failing test first, else a
   characterisation test, a spike then a test, or executable verification
   (validate/plan/dry-run). For docs/specs/ADRs, proof is a render/lint/link
   check plus a read-back against the request. If none applies, say why and what
   replaces it. Never claim done without running it (`verification-before-completion`).
   Prefer the repo's fast target (`make test-unit`, `just test-fast`) in the loop.
+  Load `farley-tdd` only to audit or score an existing suite, not to write code.
+- **Scale ceremony to blast radius.** Trivial means docs, typos, or a
+  reversible single-file tweak that changes no behaviour or config: edit
+  directly, run the fast check, commit. Anything that changes behaviour,
+  touches config or infra, or spans more than one file is not trivial: use the
+  full loop (test first, worktree, `/review` before merging). When unsure,
+  treat it as non-trivial. Proof before done applies to both tiers.
 - **Never bypass hooks** (`--no-verify`, `SKIP=`, `HUSKY=0`, `core.hooksPath`).
   Fix the cause; if a hook seems wrong, ask. Don't add hook/tooling files to
   shared repos.
