@@ -5,8 +5,23 @@ Shared by every pi profile. Engineering conventions; the operating contract
 
 ## Style
 
-- In chat replies, be extremely concise. Sacrifice grammar for the sake of
-  concision. (Docs, ADRs and commit bodies stay in full sentences.)
+Chat replies: short, but fully grammatical. Brevity comes from saying less,
+never from compressing syntax. Research on LLM prose (Clark et al.,
+arXiv:2610.29162) finds that pressure for density produces constructions that
+are hard for humans to parse.
+
+- Cut preamble, hedging and filler. Say each thing once; one claim per sentence.
+- Keep the small words that mark structure: articles, "that", "which", "to".
+  Do not drop them to save tokens.
+- Prefer active voice. Keep subject and verb adjacent. Use animate or concrete
+  subjects ("the guard blocks the call", not "the guard's refusal eats the call").
+- Avoid stacked nouns (three or more in a row), nouns turned into verbs
+  ("footnote it"), and metaphor in technical statements. Name things plainly.
+- Prefer common words over rare phrasing.
+- Commit subjects and status logs may stay telegraphic. Plans, trade-offs and
+  explanations use plain sentences. Docs, ADRs and commit bodies use full ones.
+- If a prompt starts with `plain:`, write in Simplified Technical English:
+  short sentences, concrete subjects, no jargon without a definition.
 
 ## Non-negotiables
 
