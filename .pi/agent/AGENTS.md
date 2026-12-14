@@ -91,8 +91,20 @@ skills. Parallel writers each get their own worktree.
 
 - Before typing a slash command into another pi via tmux, clear its input
   (`C-u`) and confirm with `tmux-read.sh`.
-- Time-box commands of unknown run time (`timeout 30s`). On timeout, find the
-  cause and retry at most twice, then stop and report.
+- Foreground commands of unknown run time get a `timeout`. Anything that may
+  run longer than about a minute goes to `bg_run` instead, and `timeout` must
+  never wrap a `bg_run` command.
+- Do not pick timeouts from fixed numbers. Base them on evidence: a previous
+  run's duration, the repo's CI time, or the size of the input. A job that is
+  still producing output or using CPU is progressing, so let it run. A job with
+  no new output and no CPU use for several expected intervals is stuck: read
+  the log tail, then decide whether to wait, kill with `bg_kill`, or
+  investigate. Failing runs often take longer than passing ones, so a slow run
+  is not by itself a failure.
+- For long-lived processes (servers, watchers), say so in the `bg_run`
+  description and kill them with `bg_kill` before finishing the task.
+- A timeout is a signal, not a retry trigger. Find the cause before rerunning,
+  and stop after two failed attempts to report the blocker.
 
 ## Ambiguity
 
