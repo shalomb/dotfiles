@@ -33,4 +33,12 @@ printf '#!/bin/sh\necho x > "$(git rev-parse --git-dir)/commit-msg-ran"\n' >"$T/
 chmod +x "$T/repo/.git/hooks/commit-msg"
 git -C "$T/repo" commit -q --allow-empty -m viahook
 check "other repo hooks still chained" test -e "$T/repo/.git/commit-msg-ran"
+
+# The tracked git config ships the setting together with the hooks it points at.
+mkdir -p "$HOME/.config/git"
+cp -r "$HOOKS" "$HOME/.config/git/global-hooks"
+configured="$(git config --file "$REPO_ROOT/.config/git/config" --type=path core.hooksPath)"
+check "tracked config sets core.hooksPath" test -n "$configured"
+check "it points at the shipped hooks dir" test "$configured" = "$HOME/.config/git/global-hooks"
+check "pre-push dispatcher is there and executable" test -x "$configured/pre-push"
 finish
