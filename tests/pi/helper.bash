@@ -8,7 +8,7 @@ pi_test_setup() {
   echo s >"$HOME/.pi/agent/settings.json"
   export PI_AGENT_DIR="$HOME/.pi/agent" PI_PROFILE_DIR="$HOME/.pi/profiles"
   export PI_SETTINGS_FILE="$HOME/.config/pi-profile/settings.yaml"
-  export PI_NO_LIMITS=1 PI_LOG="$BATS_TEST_TMPDIR/pi.log"
+  export PI_NO_LIMITS=1 PI_SANDBOX=off PI_LOG="$BATS_TEST_TMPDIR/pi.log"
   unset PI_PROFILE PI_CODING_AGENT_DIR PI_FORCE_TTY PI_NEW_BRANCH
   cat >"$BATS_TEST_TMPDIR/bin/pi" <<'STUB'
 #!/bin/bash

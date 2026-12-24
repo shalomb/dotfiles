@@ -1,0 +1,342 @@
+#!/usr/bin/python3
+"""pi-sandbox-exec <command> [args...]: run a command in the bwrap sandbox (ADR-018).
+
+AGENT_CONTEXT: reads the policy, builds the bwrap argv, runs the host side of the
+  network filter. Fails closed: any problem exits non-zero without running <command>.
+ARCHITECTURE: ro / + private /tmp,/run -> discard-on-exit overlays of the
+  agent dirs -> rw repo and state paths -> hide secrets -> auth file.
+  Netns always unshared; allowlist mode = HTTP proxy on a unix socket + socat relay.
+"""
+
+import fnmatch
+import glob
+import ipaddress
+import os
+import re
+import shutil
+import signal
+import socket
+import socketserver
+import subprocess
+import sys
+import tempfile
+import threading
+
+PRIVATE_ROOTS = ("/tmp", "/run", "/var/tmp")
+SECRET_NAME = re.compile("TOKEN|KEY|SECRET|PASSWORD", re.I)
+PROXY_PORT = 3128
+PROXY_SOCKET = "/tmp/.pi-proxy.sock"
+# Starts the in-sandbox relay, waits until it listens, then runs the command.
+RELAY = f"""setsid socat TCP4-LISTEN:{PROXY_PORT},bind=127.0.0.1,fork,reuseaddr UNIX-CONNECT:{PROXY_SOCKET} </dev/null >/dev/null 2>&1 &
+i=0
+until socat -u /dev/null TCP4:127.0.0.1:{PROXY_PORT} 2>/dev/null; do
+  i=$((i+1)); [ $i -lt 100 ] || {{ echo 'pi sandbox: proxy relay did not start' >&2; exit 1; }}
+  sleep 0.02
+done
+exec "$@"
+"""
+
+
+class Refuse(Exception):
+    pass
+
+
+def under(path, root):
+    return path == root or path.startswith(root.rstrip("/") + "/")
+
+
+def expand(entry):
+    """~ and $VAR expansion; None when a variable is unset or empty."""
+    env = dict(os.environ, UID=str(os.getuid()))
+    names = re.findall(r"\$(\w+)", entry)
+    if any(not env.get(n) for n in names):
+        return None
+    return os.path.expanduser(re.sub(r"\$(\w+)", lambda m: env[m[1]], entry))
+
+
+def load_policy():
+    repo_default = os.path.join(os.path.dirname(os.path.realpath(__file__)), "../../../pi-sandbox/policy.yaml")
+    user = os.path.expanduser("~/.config/pi-sandbox/policy.yaml")
+    path = os.environ.get("PI_SANDBOX_POLICY") or (user if os.path.exists(user) else repo_default)
+    try:
+        import yaml
+
+        with open(path) as handle:
+            policy = yaml.safe_load(handle)
+        net = policy["network"]
+        if net["mode"] not in ("deny", "allowlist"):
+            raise ValueError("network.mode must be deny or allowlist")
+        lists = [policy.get(k) or [] for k in ("write", "ephemeral", "hide", "env")]
+        lists += [net.get("hosts") or [], net.get("allow_private") or []]
+        if not all(isinstance(v, list) and all(isinstance(i, str) for i in v) for v in lists):
+            raise ValueError("write, ephemeral, hide, env, hosts and allow_private must be lists of strings")
+    except Exception as error:
+        raise Refuse(f"invalid or missing policy {path}: {error}")
+    return policy
+
+
+def git_paths():
+    """(toplevel, gitdir, commondir) of the cwd's repo, or None outside a repo."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") or k == "GIT_CONFIG_NOSYSTEM"}
+    run = subprocess.run(
+        ["git", "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir"],
+        capture_output=True, text=True, env=env,
+    )
+    if run.returncode:
+        if "not a git repository" in run.stderr:
+            return None
+        raise Refuse(f"git cannot inspect the current directory: {run.stderr.strip()}")
+    top, gitdir, common = (os.path.realpath(line) for line in run.stdout.splitlines())
+    # A .git pointer is attacker-controlled: only accept layouts that point back to us.
+    dotgit = os.path.join(top, ".git")
+    if gitdir == common == os.path.realpath(dotgit):
+        if common == dotgit:
+            return top, gitdir, common
+    elif os.path.dirname(gitdir) == os.path.join(common, "worktrees"):
+        with open(os.path.join(gitdir, "gitdir")) as handle:
+            if os.path.realpath(handle.read().strip()) == dotgit:
+                return top, gitdir, common
+    raise Refuse(f"unsupported git layout: {dotgit} -> {gitdir} (submodule or forged pointer)")
+
+
+def git_read_only(top, gitdir, common):
+    """Files inside the writable set that the host's git would execute or follow."""
+    paths = []
+    module_dirs = [os.path.dirname(h) for h in glob.glob(f"{common}/modules/**/HEAD", recursive=True)]
+    for directory in [common, *module_dirs]:
+        if not os.path.exists(os.path.join(directory, "config")):
+            continue
+        os.makedirs(os.path.join(directory, "hooks"), exist_ok=True)
+        paths += [os.path.join(directory, "config"), os.path.join(directory, "hooks")]
+    paths += glob.glob(f"{common}/config.worktree") + glob.glob(f"{common}/worktrees/*/config.worktree")
+    if gitdir != common:
+        paths += [os.path.join(top, ".git"), os.path.join(gitdir, "gitdir"), os.path.join(gitdir, "commondir")]
+    return paths
+
+
+def hidden_paths(policy):
+    found = set()
+    for entry in policy.get("hide") or []:
+        pattern = expand(entry)
+        if pattern:
+            found.update(os.path.realpath(p) for p in glob.glob(pattern))
+    return sorted(found)
+
+
+def refuse_too_wide(path, hidden):
+    home = os.path.realpath(os.path.expanduser("~"))
+    if under(home, path):
+        raise Refuse(f"refusing to make {path} writable: it contains HOME")
+    if any(under(path, h) for h in hidden):
+        raise Refuse(f"refusing to make {path} writable: it is inside a hidden path")
+
+
+def filesystem_args(policy):
+    hidden = hidden_paths(policy)
+    args = ["--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc"]
+    for root in PRIVATE_ROOTS:
+        args += ["--tmpfs", root]
+    # Overlay with a throwaway upper layer: lock and state files work, nothing persists.
+    for path in sorted({os.path.realpath(p) for p in map(expand, policy.get("ephemeral") or []) if p}):
+        refuse_too_wide(path, hidden)
+        os.makedirs(path, exist_ok=True)
+        args += ["--overlay-src", path, "--tmp-overlay", path]
+
+    writable = []
+    repo = git_paths()
+    if repo:
+        top, gitdir, common = repo
+        writable += [top, common]  # common is bound even when inside top: a mount point can't be renamed
+    else:
+        print("pi sandbox: not in a git repository; only state paths are writable", file=sys.stderr)
+    for entry in policy.get("write") or []:
+        path = expand(entry)
+        if path:
+            path = os.path.realpath(path)
+            refuse_too_wide(path, hidden)
+            os.makedirs(path, exist_ok=True)
+            writable.append(path)
+    for path in writable:
+        refuse_too_wide(path, hidden)
+        args += ["--bind", path, path]
+    if repo:
+        for path in git_read_only(*repo):
+            args += ["--ro-bind", path, path]
+
+    covered, read_only_tmpfs = [], []
+    for path in hidden:
+        if any(under(path, c) for c in covered):
+            continue
+        # Already invisible: inside a private tmpfs and not re-exposed by a bind.
+        if any(under(path, r) for r in PRIVATE_ROOTS) and not any(under(path, w) for w in writable):
+            continue
+        covered.append(path)
+        if os.path.isdir(path):
+            args += ["--tmpfs", path]
+            read_only_tmpfs.append(path)
+        else:
+            args += ["--ro-bind", "/dev/null", path]
+
+    auth = expand(policy.get("auth_file") or "")
+    if auth and os.path.isfile(auth):
+        args += ["--bind", os.path.realpath(auth), os.path.realpath(auth)]
+    return args, read_only_tmpfs
+
+
+def clean_env(policy):
+    allowed = policy.get("env") or []
+    env = {
+        name: value
+        for name, value in os.environ.items()
+        if any(fnmatch.fnmatchcase(name, p) for p in allowed) and not SECRET_NAME.search(name)
+    }
+    # bg-scoped-bash needs the user systemd bus, which the sandbox hides.
+    if "PI_BG_POSIX_SHELL_PATH" in env:
+        env["PI_BG_POSIX_SHELL_PATH"] = "/usr/bin/bash"
+    return env
+
+
+class Proxy(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    daemon_threads = True
+
+    def __init__(self, path, hosts, allow_private):
+        self.hosts = {h.lower() for h in hosts}
+        self.allow_private = {h.lower() for h in allow_private}
+        super().__init__(path, ProxyHandler)
+
+    def connect(self, host, port):
+        """Connect to host:port if policy allows it; the checked address is the one dialled."""
+        host = host.lower().rstrip(".")
+        if not (f"{host}:{port}" in self.hosts or (port in (80, 443) and host in self.hosts)):
+            raise PermissionError("host not in allowlist")
+        try:
+            socket.inet_aton(host)  # also catches 127.1, 0x7f000001 and friends
+            raise PermissionError("IP literals are refused")
+        except OSError as error:
+            if isinstance(error, PermissionError):
+                raise
+        if ":" in host:
+            raise PermissionError("IP literals are refused")
+        infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
+        if host not in self.allow_private:
+            if not all(ipaddress.ip_address(i[4][0].split("%")[0]).is_global for i in infos):
+                raise PermissionError("host resolves to a non-public address")
+        last = OSError("no address")
+        for *_, address in infos:
+            try:
+                return socket.create_connection(address[:2], timeout=30)
+            except OSError as error:
+                last = error
+        raise last
+
+
+def pipe(source, sink):
+    try:
+        while data := source.recv(65536):
+            sink.sendall(data)
+        sink.shutdown(socket.SHUT_WR)
+    except OSError:
+        pass
+
+
+class ProxyHandler(socketserver.BaseRequestHandler):
+    def reply(self, status):
+        self.request.sendall(f"HTTP/1.1 {status}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".encode())
+
+    def handle(self):
+        data = b""
+        while b"\r\n\r\n" not in data:
+            chunk = self.request.recv(4096)
+            if not chunk or len(data) > 65536:
+                return
+            data += chunk
+        head, rest = data.split(b"\r\n\r\n", 1)
+        lines = head.decode("latin-1").split("\r\n")
+        try:
+            method, target, version = lines[0].split(" ")
+            if method == "CONNECT":
+                host, port = target.rsplit(":", 1)
+                path = None
+            else:
+                match = re.fullmatch(r"http://([^/?#@]+)([/?].*)?", target)
+                if not match:
+                    return self.reply("400 Bad Request")
+                host, _, port = match[1].partition(":")
+                port, path = port or "80", match[2] or "/"
+            upstream = self.server.connect(host.strip("[]"), int(port))
+        except PermissionError as error:
+            print(f"pi sandbox proxy: blocked {lines[0]!r}: {error}", file=self.server.log, flush=True)
+            return self.reply("403 Forbidden")
+        except ValueError:
+            return self.reply("400 Bad Request")
+        except OSError:
+            return self.reply("502 Bad Gateway")
+        with upstream:
+            upstream.settimeout(None)
+            if path is None:
+                self.request.sendall(b"HTTP/1.1 200 Connection established\r\n\r\n")
+                upstream.sendall(rest)
+            else:
+                # One request per connection; Host is rewritten to the checked name.
+                headers = [l for l in lines[1:] if not re.match(r"(?i)(host|connection|proxy-[\w-]+):", l)]
+                request = [f"{method} {path} {version}", f"Host: {host}:{port}", "Connection: close", *headers]
+                upstream.sendall("\r\n".join(request).encode("latin-1") + b"\r\n\r\n" + rest)
+            back = threading.Thread(target=pipe, args=(upstream, self.request), daemon=True)
+            back.start()
+            pipe(self.request, upstream)
+            back.join()
+
+
+def main(command):
+    if not command:
+        raise Refuse("usage: pi-sandbox-exec <command> [args...]")
+    policy = load_policy()
+    net = policy["network"]
+    needed = ["bwrap", "git"] + (["socat", "setsid"] if net["mode"] == "allowlist" else [])
+    for tool in needed:
+        if not shutil.which(tool):
+            raise Refuse(f"required tool not found: {tool}")
+    program = shutil.which(command[0])
+    if not program:
+        raise Refuse(f"command not found: {command[0]}")
+    command = [program, *command[1:]]
+
+    filesystem, read_only_tmpfs = filesystem_args(policy)
+    env = clean_env(policy)
+    with tempfile.TemporaryDirectory(prefix="pi-sbx.", dir="/tmp") as host_dir:
+        if net["mode"] == "allowlist":
+            path = os.path.join(host_dir, "proxy.sock")
+            proxy = Proxy(path, net.get("hosts") or [], net.get("allow_private") or [])
+            # Blocked requests go to a log, not over pi's TUI.
+            os.makedirs(os.path.expanduser("~/.cache/pi-diag"), exist_ok=True)
+            proxy.log = open(os.path.expanduser("~/.cache/pi-diag/sandbox-proxy.log"), "a")
+            threading.Thread(target=proxy.serve_forever, daemon=True).start()
+            filesystem += ["--bind", path, PROXY_SOCKET]
+            url = f"http://127.0.0.1:{PROXY_PORT}"
+            for name in ("HTTP_PROXY", "HTTPS_PROXY", "http_proxy", "https_proxy"):
+                env[name] = url
+            env["NO_PROXY"] = env["no_proxy"] = "localhost,127.0.0.1,::1"
+            env["NODE_USE_ENV_PROXY"] = "1"
+            command = ["/bin/sh", "-c", RELAY, "sh", *command]
+        for directory in [*read_only_tmpfs, "/run"]:
+            filesystem += ["--remount-ro", directory]
+        bwrap = [
+            shutil.which("bwrap"), *filesystem,
+            "--unshare-net", "--unshare-pid", "--unshare-ipc", "--unshare-uts",
+            "--die-with-parent", "--chdir", os.getcwd(), "--", *command,
+        ]
+        # env= (not --setenv): pid 1 in the sandbox must not carry the host environment.
+        child = subprocess.Popen(bwrap, env=env)
+        signal.signal(signal.SIGINT, lambda *_: None)  # the terminal signals the child itself
+        for number in (signal.SIGTERM, signal.SIGHUP):
+            signal.signal(number, lambda n, _: child.send_signal(n))
+        code = child.wait()
+    return code if code >= 0 else 128 - code
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except (Refuse, OSError) as error:
+        print(f"pi sandbox: {error} (not starting pi; PI_SANDBOX=off to run unsandboxed)", file=sys.stderr)
+        sys.exit(1)
