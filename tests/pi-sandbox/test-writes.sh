@@ -100,7 +100,7 @@ refuses() { # <name>
   check "$1: clear error" has "pi sandbox:"
 }
 mkdir "$T/nobwrap"
-for c in bash sh git yq python3 socat readlink dirname mkdir chmod ln realpath date; do
+for c in bash sh git yq python3 socat readlink dirname mkdir chmod ln realpath date env; do
   ln -s "$(command -v $c)" "$T/nobwrap/$c"
 done
 PATH="$T/bin:$T/nobwrap" sandboxed "$T/repo" true; refuses "bwrap missing"
