@@ -425,6 +425,12 @@ test-pi-shell: ## Run pi() shell tests (bats: profile resolution, launch, choose
 		PATH="$(HOME)/.local/bin:$$PATH" bats tests/pi; \
 	fi
 
+.PHONY: test-pi-sandbox
+test-pi-sandbox: ## Run pi() sandbox tests (writes, secrets, network; fails if bwrap/socat missing)
+	@failed=""
+	for t in tests/pi-sandbox/test-*.sh; do bash "$$t" || failed="$$failed $$t"; done
+	if [ -n "$$failed" ]; then echo "FAILED:$$failed" >&2; exit 1; fi
+
 .PHONY: test test-fast test-cd
 test: ## Run acceptance tests (usage: make test [FAST=1])
 	@echo "Running bash standards validation..."
@@ -435,6 +441,7 @@ test: ## Run acceptance tests (usage: make test [FAST=1])
 	@tests/bash-function-loading.sh
 	@$(MAKE) --no-print-directory test-pi
 	@$(MAKE) --no-print-directory test-pi-shell
+	@$(MAKE) --no-print-directory test-pi-sandbox || exit 1
 	@echo "Running Python tests..."
 	@if [ "$(FAST)" = "1" ]; then \
 		echo "Running fast tests..."; \
