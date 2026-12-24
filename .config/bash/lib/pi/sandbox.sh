@@ -36,3 +36,29 @@ _pi_verify_signed() {
   done < <(git log --format='%H %G?' "$before..HEAD" 2>/dev/null)
   return "$bad"
 }
+
+# _pi_quarantine_unsigned <commit-before>: hard gate after a session. Keeps every commit
+# since <commit-before> on refs/pi-quarantine/<branch>-<time> and rewinds the branch to
+# just before the oldest one that is not validly signed. Needs a linear history on a
+# checked-out branch; otherwise it only warns. PI_SIGNING_QUARANTINE=off disables it.
+_pi_quarantine_unsigned() {
+  local before="${1:-}" sha status bad="" branch ref
+  [[ -n "$before" && "${PI_SIGNING_QUARANTINE:-}" != off ]] || return 0
+  while read -r sha status; do
+    case "$status" in G | U) ;; *) bad="$sha"; break ;; esac
+  done < <(git log --reverse --format='%H %G?' "$before..HEAD" 2>/dev/null)
+  [[ -n "$bad" ]] || return 0
+  branch="$(git symbolic-ref -q --short HEAD)" || { echo "pi sandbox: detached HEAD: unsigned commits left in place" >&2; return 1; }
+  if ! git merge-base --is-ancestor "$before" HEAD || [[ -n "$(git rev-list --merges "$before..HEAD")" ]]; then
+    echo "pi sandbox: history is not linear since the session start: unsigned commits left in place" >&2
+    return 1
+  fi
+  ref="refs/pi-quarantine/${branch}-$(date +%s)"
+  git update-ref "$ref" HEAD || return 1
+  if git reset -q --keep "$bad^"; then
+    echo "pi sandbox: unsigned commits moved to $ref; $branch rewound to $(git rev-parse --short HEAD)" >&2
+  else
+    echo "pi sandbox: could not rewind $branch (local changes in the way); commits kept at $ref and on the branch" >&2
+    return 1
+  fi
+}

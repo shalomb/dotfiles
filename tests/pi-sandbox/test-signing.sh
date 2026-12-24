@@ -29,12 +29,24 @@ check "no unsigned commit landed" test "$(git -C "$T/repo" log --format=%s | gre
 check "private key file unreadable" lacks R_PRIVKEY
 check "secret key export refused (no key material)" lacks 'PGP PRIVATE'
 
-# Bypass through the real git binary is possible; the host-side check must flag it.
+# Bypass through the real git binary is possible inside; pi() must quarantine it afterwards.
 before="$(git -C "$T/repo" rev-parse HEAD)"
 sandboxed "$T/repo" "$(command -v git) -c commit.gpgsign=false commit -q --allow-empty -m bypass && echo BYPASSED"
-check "control: bypass via absolute git path lands" has BYPASSED
-check "post-session check flags the unsigned commit" eval 'cd "$T/repo" && ! _pi_verify_signed "$before" 2>"$T/verify.err"'
+check "control: bypass via absolute git path ran" has BYPASSED
+check "session end warns about the unsigned commit" has "not validly signed"
+check "session end quarantines it" has "refs/pi-quarantine/"
+check "branch rewound to the session start" test "$(git -C "$T/repo" rev-parse HEAD)" = "$before"
+check "unsigned commit kept on the quarantine ref" eval '[[ "$(git -C "$T/repo" log -1 --format=%s "$(git -C "$T/repo" for-each-ref --format="%(refname)" refs/pi-quarantine/)")" == bypass ]]'
+
+# The two host functions on their own.
+git -C "$T/repo" -c commit.gpgsign=false commit -q --allow-empty -m host-unsigned
+check "verify flags an unsigned commit" eval 'cd "$T/repo" && ! _pi_verify_signed "$before" 2>"$T/verify.err"'
 check "warning names the commit" grep -q "$(git -C "$T/repo" rev-parse --short HEAD)" "$T/verify.err"
+check "quarantine rewinds" eval 'cd "$T/repo" && _pi_quarantine_unsigned "$before" 2>/dev/null; [[ "$(git rev-parse HEAD)" == "$before" ]]'
+check "quarantine: nothing to do when signed" eval 'cd "$T/repo" && _pi_quarantine_unsigned "$before"'
+git -C "$T/repo" -c commit.gpgsign=false commit -q --allow-empty -m host-unsigned2
+check "PI_SIGNING_QUARANTINE=off keeps the commit" eval 'cd "$T/repo" && PI_SIGNING_QUARANTINE=off _pi_quarantine_unsigned "$before"; [[ "$(git log -1 --format=%s)" == host-unsigned2 ]]'
+git -C "$T/repo" reset -q --hard "$before"
 (cd "$T/repo" && git commit -q --allow-empty -m host-signed)
 check "post-session check passes signed commits" eval 'cd "$T/repo" && _pi_verify_signed "$(git rev-parse HEAD~1)" 2>/dev/null; true'
 check "no new commits: passes" eval 'cd "$T/repo" && _pi_verify_signed "$(git rev-parse HEAD)"'

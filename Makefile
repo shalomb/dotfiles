@@ -428,7 +428,7 @@ test-pi-shell: ## Run pi() shell tests (bats: profile resolution, launch, choose
 .PHONY: test-pi-sandbox
 test-pi-sandbox: ## Run pi() sandbox tests (writes, secrets, network; fails if bwrap/socat missing)
 	@failed=""
-	for t in tests/pi-sandbox/test-*.sh; do bash "$$t" || failed="$$failed $$t"; done
+	for t in tests/pi-sandbox/test-*.sh; do timeout 300 bash "$$t" </dev/null || failed="$$failed $$t"; done
 	if [ -n "$$failed" ]; then echo "FAILED:$$failed" >&2; exit 1; fi
 
 .PHONY: test test-fast test-cd
