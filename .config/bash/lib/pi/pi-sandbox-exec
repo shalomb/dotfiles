@@ -18,6 +18,7 @@ import shutil
 import signal
 import socket
 import socketserver
+import stat
 import subprocess
 import sys
 import tempfile
@@ -27,6 +28,39 @@ PRIVATE_ROOTS = ("/tmp", "/run", "/var/tmp")
 SECRET_NAME = re.compile("TOKEN|KEY|SECRET|PASSWORD", re.I)
 PROXY_PORT = 3128
 PROXY_SOCKET = "/tmp/.pi-proxy.sock"
+SANDBOX_GNUPG = "/tmp/.pi-gnupg"
+SANDBOX_BIN = "/tmp/.pi-bin"
+# Runs the real git with signing forced; refuses the ways to turn it off.
+GIT_WRAPPER = r"""#!/bin/bash
+# pi sandbox: every commit and tag is signed (ADR-018). Advisory layer: the host
+# verifies the signatures after the session.
+refuse() { echo "pi sandbox: git signing is mandatory: $1" >&2; exit 1; }
+bad_key() { [[ "${1,,}" =~ ^(commit\.gpgsign|tag\.gpgsign|push\.gpgsign|gpg\.|user\.signingkey) ]]; }
+args=("$@")
+i=0
+while ((i < ${#args[@]})); do
+  a="${args[i]}"
+  case "$a" in
+    -c) bad_key "${args[i+1]%%=*}" && refuse "-c ${args[i+1]}"; i=$((i+2));;
+    -c?*) bad_key "${a:2}" && refuse "$a"; i=$((i+1));;
+    --config-env) bad_key "${args[i+1]%%=*}" && refuse "--config-env ${args[i+1]}"; i=$((i+2));;
+    --config-env=*) bad_key "${a#*=}" && refuse "$a"; i=$((i+1));;
+    -C|--git-dir|--work-tree|--namespace|--exec-path|--super-prefix|--attr-source) i=$((i+2));;
+    -*) i=$((i+1));;
+    *) break;;
+  esac
+done
+for a in "$@"; do
+  case "$a" in --no-gpg-sign|--no-sign) refuse "$a";; esac
+done
+unset GIT_CONFIG_PARAMETERS GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG
+for v in $(compgen -A variable GIT_CONFIG_); do unset "$v"; done
+export GIT_CONFIG_COUNT=3
+export GIT_CONFIG_KEY_0=commit.gpgsign GIT_CONFIG_VALUE_0=true
+export GIT_CONFIG_KEY_1=tag.gpgsign GIT_CONFIG_VALUE_1=true
+export GIT_CONFIG_KEY_2=gpg.program GIT_CONFIG_VALUE_2=@GPG@
+exec @GIT@ "$@"
+"""
 # Starts the in-sandbox relay, waits until it listens, then runs the command.
 RELAY = f"""setsid socat TCP4-LISTEN:{PROXY_PORT},bind=127.0.0.1,fork,reuseaddr UNIX-CONNECT:{PROXY_SOCKET} </dev/null >/dev/null 2>&1 &
 i=0
@@ -72,6 +106,9 @@ def load_policy():
         lists += [net.get("hosts") or [], net.get("allow_private") or []]
         if not all(isinstance(v, list) and all(isinstance(i, str) for i in v) for v in lists):
             raise ValueError("write, ephemeral, hide, env, hosts and allow_private must be lists of strings")
+        signing = policy.get("signing") or {}
+        if not isinstance(signing, dict) or not isinstance(signing.get("required", True), bool):
+            raise ValueError("signing.required must be true or false")
         stubs = policy.get("stub_files") or {}
         if not isinstance(stubs, dict) or not all(
             isinstance(k, str) and isinstance(v, list) and all(isinstance(i, str) for i in v) for k, v in stubs.items()
@@ -222,6 +259,53 @@ def stub_args(policy, host_dir):
     return args
 
 
+def signing_required(policy):
+    signing = policy.get("signing") or {}
+    return signing.get("required", True) is not False
+
+
+def signing_setup(host_dir, env):
+    """Bridge for mandatory signing: only the agent's restricted socket, public keys, a git wrapper."""
+    gpg, gpgconf, git = (shutil.which(t) for t in ("gpg", "gpgconf", "git"))
+    if not (gpg and gpgconf and git):
+        raise Refuse("signing is mandatory but gpg, gpgconf or git is missing")
+    subprocess.run([gpgconf, "--launch", "gpg-agent"], capture_output=True)
+    dirs = dict(
+        line.split(":", 1)
+        for line in subprocess.run([gpgconf, "--list-dirs"], capture_output=True, text=True).stdout.splitlines()
+        if ":" in line
+    )
+    home, extra = dirs.get("homedir"), dirs.get("agent-extra-socket")
+    if not (extra and stat.S_ISSOCK(os.stat(extra).st_mode if os.path.exists(extra) else 0)):
+        raise Refuse("signing is mandatory but the gpg-agent extra socket is not available (unlock/start gpg-agent)")
+    public = [n for n in ("pubring.kbx", "pubring.gpg", "trustdb.gpg") if os.path.isfile(os.path.join(home, n))]
+    if not any(n.startswith("pubring") for n in public):
+        raise Refuse(f"signing is mandatory but there is no public keyring in {home}")
+    sandbox_home = os.path.join(host_dir, "gnupg")
+    os.makedirs(sandbox_home, mode=0o700)
+    for name in public:
+        shutil.copy(os.path.join(home, name), sandbox_home)
+    for name in ("gpg.conf", "common.conf"):
+        with open(os.path.join(sandbox_home, name), "w") as handle:
+            handle.write("no-autostart\n")
+    wrapper_dir = os.path.join(host_dir, "bin")
+    os.makedirs(wrapper_dir)
+    wrapper = os.path.join(wrapper_dir, "git")
+    with open(wrapper, "w") as handle:
+        handle.write(GIT_WRAPPER.replace("@GPG@", gpg).replace("@GIT@", git))
+    os.chmod(wrapper, 0o755)
+    env["GNUPGHOME"] = SANDBOX_GNUPG
+    env["PATH"] = f"{SANDBOX_BIN}:{env.get('PATH', '/usr/bin:/bin')}"
+    env.update(GIT_CONFIG_COUNT="3", GIT_CONFIG_KEY_0="commit.gpgsign", GIT_CONFIG_VALUE_0="true",
+               GIT_CONFIG_KEY_1="tag.gpgsign", GIT_CONFIG_VALUE_1="true",
+               GIT_CONFIG_KEY_2="gpg.program", GIT_CONFIG_VALUE_2=gpg)
+    return [
+        "--bind", sandbox_home, SANDBOX_GNUPG,
+        "--bind", extra, f"{SANDBOX_GNUPG}/S.gpg-agent",
+        "--ro-bind", wrapper_dir, SANDBOX_BIN,
+    ]
+
+
 def clean_env(policy):
     allowed = policy.get("env") or []
     env = {
@@ -357,6 +441,10 @@ def main(command):
             env["NO_PROXY"] = env["no_proxy"] = "localhost,127.0.0.1,::1"
             env["NODE_USE_ENV_PROXY"] = "1"
             command = ["/bin/sh", "-c", RELAY, "sh", *command]
+        if signing_required(policy):
+            filesystem += signing_setup(host_dir, env)
+        else:
+            print("pi sandbox: WARNING: signing is NOT enforced (policy signing.required=false); gpg stays hidden.", file=sys.stderr)
         filesystem += stub_args(policy, host_dir)  # after hide: mounted over the hidden file
         for directory in [*read_only_tmpfs, "/run"]:
             filesystem += ["--remount-ro", directory]

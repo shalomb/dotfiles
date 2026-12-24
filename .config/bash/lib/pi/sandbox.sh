@@ -17,3 +17,22 @@ _pi_sandbox_cmd() {
   }
   PI_SANDBOX_CMD=("$_PI_SANDBOX_EXEC")
 }
+
+# _pi_verify_signed <commit-before>: host-side check after a session. Every commit
+# made since <commit-before> must carry a signature that is not bad, missing or
+# unverifiable. Warns on stderr and returns 1 otherwise. Complements the sandbox
+# wrapper, which cannot stop a call to the real git binary.
+_pi_verify_signed() {
+  local before="${1:-}" line bad=0
+  [[ -n "$before" ]] || return 0
+  while read -r sha status; do
+    case "$status" in
+      G | U) ;;
+      *)
+        echo "pi sandbox: WARNING: commit ${sha:0:10} is not validly signed (status $status)" >&2
+        bad=1
+        ;;
+    esac
+  done < <(git log --format='%H %G?' "$before..HEAD" 2>/dev/null)
+  return "$bad"
+}

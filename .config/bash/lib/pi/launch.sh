@@ -6,6 +6,14 @@
 #   Both paths run pi inside the sandbox (sandbox.sh, ADR-018).
 
 _pi_run() {
+  local before rc
+  before="$(git rev-parse -q --verify HEAD 2>/dev/null)" || before=""
+  _pi_run_inner "$@" && rc=0 || rc=$?
+  _pi_verify_signed "$before" || true
+  return $rc
+}
+
+_pi_run_inner() {
   local PI_SANDBOX_CMD=()
   _pi_sandbox_cmd || return 1
   if [[ -n "${PI_NO_LIMITS:-}" ]] || ! command -v systemd-run >/dev/null; then

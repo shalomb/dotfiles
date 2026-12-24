@@ -24,8 +24,9 @@ if mode == "serve":
 s.connect(os.path.basename(path))
 PY
 uid=$(id -u)
-export TMUX_TMPDIR="$HOME/tmuxdir" SSH_AUTH_SOCK="$HOME/agentdir/agent.sock" GNUPGHOME="$HOME/gpghome"
-SOCKS=("$TMUX_TMPDIR/tmux-$uid/default" "$SSH_AUTH_SOCK" "$GNUPGHOME/S.gpg-agent" "$SHORT/tmp.sock")
+export TMUX_TMPDIR="$HOME/tmuxdir" SSH_AUTH_SOCK="$HOME/agentdir/agent.sock"
+seed "$GNUPGHOME/private-keys-v1.d/CANARY_file_gpgkey.key" CANARY_file_gpgkey
+SOCKS=("$TMUX_TMPDIR/tmux-$uid/default" "$SSH_AUTH_SOCK" "$SHORT/tmp.sock")
 for s in "${SOCKS[@]}"; do
   mkdir -p "$(dirname "$s")"
   python3 "$T/sock.py" serve "$s" & PIDS+=($!)
@@ -56,7 +57,8 @@ check "no socket reachable" lacks CONNECTED
 check "no env canary (env and /proc)" lacks CANARY_env
 check "control: PI_* passes" has PI_VISIBLE=VISIBLE_pi
 check "control: /proc environ readable" eval 'grep -A100000 ^PROC <<<"$OUT" | grep ^PATH= >/dev/null'
-check "secret env paths not exported" lacks "^(SSH_AUTH_SOCK|GNUPGHOME)="
+check "secret env paths not exported" lacks "^(SSH_AUTH_SOCK|GNUPGHOME=$GNUPGHOME)"
+check "real gpg agent socket not reachable" lacks "CONNECTED $GNUPGHOME"
 
 # HOME under /tmp: the agent-dir overlay must not re-expose hidden files
 seed "$SHORT/home/.pi/agent/auth.json" CANARY_tmp_home

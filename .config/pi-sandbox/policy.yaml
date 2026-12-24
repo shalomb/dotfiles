@@ -30,6 +30,13 @@ stub_files:
     - userID
     - oauthAccount.accountUuid
 
+# Mandatory signing (ADR-018): the sandbox gets only gpg-agent's restricted extra
+# socket (sign and decrypt, no key export) and a copy of the public keyring, and
+# git there always signs. pi does not start when the bridge is unavailable.
+# false is an explicit, loudly warned opt-out; absent means true.
+signing:
+  required: true
+
 # Unreadable inside the sandbox (globs allowed; missing paths are ignored).
 # This is a denylist: add every new credential location here.
 hide:
