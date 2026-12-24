@@ -86,16 +86,16 @@ _pi_refs_snapshot() {
   return 0
 }
 
-# _pi_new_commits <commit-before>: prints "<sha> <%G?>" for every commit made since the
-# session start: on HEAD, and (with a snapshot) on any branch or tag. Returns 1 when
+# _pi_new_commits <commit-before> [head]: prints "<sha> <%G?>" for every commit made since the
+# session start: on HEAD, and (with a snapshot, unless "head" is given) on any branch or tag. Returns 1 when
 # git cannot answer, so a broken range is never mistaken for "nothing new".
 _pi_new_commits() {
-  local before="${1:-}" out sha
+  local before="${1:-}" only_head="${2:-}" out sha
   local -a args=(HEAD) known=()
   git rev-parse --git-dir >/dev/null 2>&1 || return 0 # not in a repository: nothing to check
   git rev-parse -q --verify HEAD >/dev/null 2>&1 || args=()
   [[ -n "$before" ]] && known+=("$before")
-  if [[ -n "${_PI_REFS_BEFORE+x}" ]]; then
+  if [[ -n "${_PI_REFS_BEFORE+x}" && "$only_head" != head ]]; then
     args+=(--branches --tags)
     while read -r sha; do [[ -n "$sha" ]] && known+=("$sha"); done <<<"$_PI_REFS_BEFORE"
   fi
@@ -135,7 +135,7 @@ _pi_verify_signed() {
 _pi_quarantine_unsigned() {
   local before="${1:-}" sha status bad="" branch ref commits
   [[ "${PI_SIGNING_QUARANTINE:-}" != off || "${_PI_SIGNING_STRICT:-0}" == 1 ]] || return 0
-  commits="$(_pi_new_commits "$before")" || { echo "pi sandbox: cannot read the session's commits: nothing quarantined" >&2; return 1; }
+  commits="$(_pi_new_commits "$before" head)" || { echo "pi sandbox: cannot read the session's commits: nothing quarantined" >&2; return 1; }
   while read -r sha status; do
     [[ -n "$sha" ]] || continue
     case "$status" in G | U) ;; *) bad="$sha"; break ;; esac
