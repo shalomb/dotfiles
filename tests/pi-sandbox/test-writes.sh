@@ -94,21 +94,21 @@ check "repo under /tmp: sibling not writable" test ! -e "$SHORT/sibling/new"
 check "repo under /tmp: sibling write fails" lacks W_SIBLING
 
 # fail closed: never fall back to an unsandboxed launch
-refuses() { # <name>
+refuses() { # <name> <exact message fragment>
   check "$1: non-zero" test $RC -ne 0
   check "$1: pi not launched" lacks STUB_RAN
-  check "$1: clear error" has "pi sandbox:"
+  check "$1: exact error" has "pi sandbox: $2"
 }
 mkdir "$T/nobwrap"
 for c in bash sh git yq python3 socat readlink dirname mkdir chmod ln realpath date env; do
   ln -s "$(command -v $c)" "$T/nobwrap/$c"
 done
-PATH="$T/bin:$T/nobwrap" sandboxed "$T/repo" true; refuses "bwrap missing"
-PI_SANDBOX_POLICY="$T/none.yaml" sandboxed "$T/repo" true; refuses "policy missing"
+PATH="$T/bin:$T/nobwrap" sandboxed "$T/repo" true; refuses "bwrap missing" "required tool not found: bwrap"
+PI_SANDBOX_POLICY="$T/none.yaml" sandboxed "$T/repo" true; refuses "policy missing" "invalid or missing policy $T/none.yaml"
 echo 'network: {mode: open}' >"$T/bad.yaml"
-PI_SANDBOX_POLICY="$T/bad.yaml" sandboxed "$T/repo" true; refuses "policy invalid"
+PI_SANDBOX_POLICY="$T/bad.yaml" sandboxed "$T/repo" true; refuses "policy invalid" "invalid or missing policy $T/bad.yaml"
 rm "$T/nobwrap/socat"; ln -s "$(command -v bwrap)" "$T/nobwrap/bwrap"
-PATH="$T/bin:$T/nobwrap" sandboxed "$T/repo" true; refuses "socat missing"
+PATH="$T/bin:$T/nobwrap" sandboxed "$T/repo" true; refuses "socat missing" "required tool not found: socat"
 
 PI_SANDBOX=off sandboxed "$T/repo" "echo x > '$T/other/optout' && echo DONE"
 check "opt-out runs unsandboxed" test -f "$T/other/optout"

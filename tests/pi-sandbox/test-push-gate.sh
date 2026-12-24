@@ -17,6 +17,11 @@ git -C "$T/repo" -c commit.gpgsign=false commit -q --allow-empty -m unsigned
 check "unsigned commit: push refused" eval '! push'
 check "refusal names the problem" grep -q "without a valid signature" "$T/push.err"
 check "remote untouched" test "$(git -C "$T/remote.git" rev-parse main)" != "$(git -C "$T/repo" rev-parse HEAD)"
+# a forged remote-tracking ref must not make an unsigned commit count as published
+git -C "$T/repo" update-ref refs/remotes/origin/forged HEAD
+check "forged remote-tracking ref: push still refused" eval '! push'
+check "forged ref: refusal names the problem" grep -q "without a valid signature" "$T/push.err"
+git -C "$T/repo" update-ref -d refs/remotes/origin/forged
 git -C "$T/repo" commit -q --allow-empty --amend --no-edit -S
 check "after signing: push works" push
 git -C "$T/repo" push -q origin HEAD:refs/heads/gone

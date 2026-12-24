@@ -52,6 +52,8 @@ while ((i < ${#args[@]})); do
 done
 for a in "$@"; do
   case "$a" in --no-gpg-sign|--no-sign) refuse "$a";; esac
+  # git accepts unambiguous abbreviations such as --no-gpg
+  if [[ "$a" == --no-g* && "--no-gpg-sign" == "$a"* ]]; then refuse "$a"; fi
 done
 unset GIT_CONFIG_PARAMETERS GIT_CONFIG_GLOBAL GIT_CONFIG_SYSTEM GIT_CONFIG
 for v in $(compgen -A variable GIT_CONFIG_); do unset "$v"; done
@@ -119,9 +121,13 @@ def load_policy():
     return policy
 
 
+def git_env():
+    return {k: v for k, v in os.environ.items() if not k.startswith("GIT_") or k == "GIT_CONFIG_NOSYSTEM"}
+
+
 def git_paths():
     """(toplevel, gitdir, commondir) of the cwd's repo, or None outside a repo."""
-    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_") or k == "GIT_CONFIG_NOSYSTEM"}
+    env = git_env()
     run = subprocess.run(
         ["git", "rev-parse", "--path-format=absolute", "--show-toplevel", "--git-dir", "--git-common-dir"],
         capture_output=True, text=True, env=env,
@@ -152,7 +158,20 @@ def git_read_only(top, gitdir, common):
             continue
         os.makedirs(os.path.join(directory, "hooks"), exist_ok=True)
         paths += [os.path.join(directory, "config"), os.path.join(directory, "hooks")]
-    paths += glob.glob(f"{common}/config.worktree") + glob.glob(f"{common}/worktrees/*/config.worktree")
+    # With extensions.worktreeConfig git reads config.worktree too: pin it, creating an
+    # empty one where missing, so the agent cannot plant gpg.program or core.fsmonitor.
+    enabled = subprocess.run(
+        ["git", "config", "--type=bool", "--get", "extensions.worktreeConfig"],
+        capture_output=True, text=True, env=git_env(),
+    ).stdout.strip() == "true"
+    if enabled:
+        for directory in {common, gitdir, *glob.glob(f"{common}/worktrees/*")}:
+            target = os.path.join(directory, "config.worktree")
+            if not os.path.lexists(target):
+                open(target, "a").close()
+            paths.append(target)
+    else:
+        paths += glob.glob(f"{common}/config.worktree") + glob.glob(f"{common}/worktrees/*/config.worktree")
     if gitdir != common:
         paths += [os.path.join(top, ".git"), os.path.join(gitdir, "gitdir"), os.path.join(gitdir, "commondir")]
     return paths
@@ -167,11 +186,12 @@ def hidden_paths(policy):
     return sorted(found)
 
 
-def refuse_too_wide(path, hidden):
+def refuse_too_wide(path, hidden, repo=False):
+    """The chosen repo may live inside a hidden host share (/media, /mnt), never inside a hidden path of HOME."""
     home = os.path.realpath(os.path.expanduser("~"))
     if under(home, path):
         raise Refuse(f"refusing to make {path} writable: it contains HOME")
-    if any(under(path, h) for h in hidden):
+    if any(under(path, h) and not (repo and not under(h, home)) for h in hidden):
         raise Refuse(f"refusing to make {path} writable: it is inside a hidden path")
 
 
@@ -187,11 +207,14 @@ def filesystem_args(policy):
         os.makedirs(path, exist_ok=True)
         args += ["--overlay-src", path, "--tmp-overlay", path]
 
-    writable = []
+    writable, late = [], []
     repo = git_paths()
     if repo:
         top, gitdir, common = repo
-        writable += [top, common]  # common is bound even when inside top: a mount point can't be renamed
+        for path in (top, common):  # common is bound even when inside top: a mount point can't be renamed
+            refuse_too_wide(path, hidden, repo=True)
+            # inside a hidden share: bind after the share is hidden, or the tmpfs would cover it
+            (late if any(under(path, h) for h in hidden) else writable).append(path)
     else:
         print("pi sandbox: not in a git repository; only state paths are writable", file=sys.stderr)
     for entry in policy.get("write") or []:
@@ -202,18 +225,18 @@ def filesystem_args(policy):
             os.makedirs(path, exist_ok=True)
             writable.append(path)
     for path in writable:
-        refuse_too_wide(path, hidden)
         args += ["--bind", path, path]
-    if repo:
-        for path in git_read_only(*repo):
-            args += ["--ro-bind", path, path]
+    protected = [("--ro-bind", p, p) for p in git_read_only(*repo)] if repo else []
+    for flag, src, dest in protected:
+        if not any(under(dest, l) for l in late):
+            args += [flag, src, dest]
 
     covered, read_only_tmpfs = [], []
     for path in hidden:
         if any(under(path, c) for c in covered):
             continue
         # Already invisible: inside a private tmpfs and not re-exposed by a bind or overlay.
-        if any(under(path, r) for r in PRIVATE_ROOTS) and not any(under(path, w) for w in writable + ephemeral):
+        if any(under(path, r) for r in PRIVATE_ROOTS) and not any(under(path, w) for w in writable + late + ephemeral):
             continue
         covered.append(path)
         if os.path.isdir(path):
@@ -221,6 +244,12 @@ def filesystem_args(policy):
             read_only_tmpfs.append(path)
         else:
             args += ["--ro-bind", "/dev/null", path]
+
+    for path in late:
+        args += ["--bind", path, path]
+    for flag, src, dest in protected:
+        if any(under(dest, l) for l in late):
+            args += [flag, src, dest]
 
     auth = expand(policy.get("auth_file") or "")
     if auth and os.path.isfile(auth):
@@ -353,6 +382,31 @@ class Proxy(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
         raise last
 
 
+LOG_PATH = "~/.cache/pi-sandbox/proxy.log"
+
+
+def open_log():
+    """Host-only log, outside every writable path; never follows a symlink."""
+    path = os.path.expanduser(LOG_PATH)
+    directory = os.path.dirname(path)
+    if os.path.islink(directory):
+        raise Refuse(f"{directory} is a symlink; refusing to log through it")
+    os.makedirs(directory, mode=0o700, exist_ok=True)
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_APPEND | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC, 0o600)
+    except OSError as error:
+        raise Refuse(f"cannot open proxy log {path} (symlink or no access?): {error.strerror}")
+    if not stat.S_ISREG(os.fstat(fd).st_mode):
+        os.close(fd)
+        raise Refuse(f"proxy log {path} is not a regular file")
+    return os.fdopen(fd, "a")
+
+
+def printable(text):
+    """Agent-controlled text reduced to a safe token for the log."""
+    return re.sub(r"[^A-Za-z0-9._:-]", "?", text)[:100]
+
+
 def pipe(source, sink):
     try:
         while data := source.recv(65536):
@@ -388,7 +442,8 @@ class ProxyHandler(socketserver.BaseRequestHandler):
                 port, path = port or "80", match[2] or "/"
             upstream = self.server.connect(host.strip("[]"), int(port))
         except PermissionError as error:
-            print(f"pi sandbox proxy: blocked {lines[0]!r}: {error}", file=self.server.log, flush=True)
+            print(f"pi sandbox proxy: blocked {printable(method)} {printable(host)}:{printable(str(port))}: {error}",
+                  file=self.server.log, flush=True)
             return self.reply("403 Forbidden")
         except ValueError:
             return self.reply("400 Bad Request")
@@ -431,8 +486,7 @@ def main(command):
             path = os.path.join(host_dir, "proxy.sock")
             proxy = Proxy(path, net.get("hosts") or [], net.get("allow_private") or [])
             # Blocked requests go to a log, not over pi's TUI.
-            os.makedirs(os.path.expanduser("~/.cache/pi-diag"), exist_ok=True)
-            proxy.log = open(os.path.expanduser("~/.cache/pi-diag/sandbox-proxy.log"), "a")
+            proxy.log = open_log()
             threading.Thread(target=proxy.serve_forever, daemon=True).start()
             filesystem += ["--bind", path, PROXY_SOCKET]
             url = f"http://127.0.0.1:{PROXY_PORT}"
