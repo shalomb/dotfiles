@@ -37,6 +37,10 @@
   gpgsign = true
 
 [core]
+  ; Dispatches every hook to the repo's own hooks, then gates pushes of unsigned
+  ; commits (ADR-018). Ships with .config/git/global-hooks; repos that set their
+  ; own core.hooksPath override it.
+  hooksPath = ~/.config/git/global-hooks
   editor = vi
   pager = less
   pager = delta ; less -FRXK
