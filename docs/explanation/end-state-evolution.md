@@ -46,6 +46,10 @@ the repo root. The first red key result, in file order, is the next hop.
 
 - **KR-6.1** No ADR is Accepted without cited evidence: a commit, a test or a check that shows it — check: `bun test ./.pi/agent/extensions/_lib/adr-evidence.test.ts`
 
+### O7. Agents run inside a sandbox
+
+- **KR-7.1** An agent started through `pi()` writes only to the chosen repository and listed state paths, cannot read the user's secrets, and reaches only the network destinations a declared policy allows — check: `test -s docs/architecture/ADR-018-pi-sandbox.md && bash tests/pi-sandbox/test-writes.sh && bash tests/pi-sandbox/test-secrets.sh && bash tests/pi-sandbox/test-network.sh`
+
 ## Approval
 
 The human approves the key results once by writing the hash of the key-result lines below. `/n` stops if the hash
