@@ -1,0 +1,3 @@
+#!/bin/bash
+# Same signed-push gate as the global hooks (ADR-018); this repo sets its own core.hooksPath.
+HOOK_NAME=pre-push exec "$(dirname "$(readlink -f "$0")")/../global-hooks/_dispatch" "$@"

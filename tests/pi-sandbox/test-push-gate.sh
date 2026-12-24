@@ -41,4 +41,12 @@ configured="$(git config --file "$REPO_ROOT/.config/git/config" --type=path core
 check "tracked config sets core.hooksPath" test -n "$configured"
 check "it points at the shipped hooks dir" test "$configured" = "$HOME/.config/git/global-hooks"
 check "pre-push dispatcher is there and executable" test -x "$configured/pre-push"
+# The dotfiles repo sets its own hooks dir; its pre-push applies the same gate.
+printf '[core]\n\thooksPath = %s\n' "$REPO_ROOT/.config/git/hooks" >"$T/gitconfig"
+# fixture commits: this repo's pre-commit expects the dotfiles checkout, so use an empty hooks dir
+git -C "$T/repo" -c core.hooksPath=/dev/null -c commit.gpgsign=false commit -q --allow-empty -m dotfiles-unsigned
+check "dotfiles hooks dir: unsigned push refused" eval '! push'
+check "dotfiles hooks dir: refusal names the problem" grep -q "without a valid signature" "$T/push.err"
+git -C "$T/repo" -c core.hooksPath=/dev/null commit -q --allow-empty --amend --no-edit -S
+check "dotfiles hooks dir: signed push works" push
 finish
