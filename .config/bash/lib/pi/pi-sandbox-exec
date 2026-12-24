@@ -137,7 +137,8 @@ def filesystem_args(policy):
     for root in PRIVATE_ROOTS:
         args += ["--tmpfs", root]
     # Overlay with a throwaway upper layer: lock and state files work, nothing persists.
-    for path in sorted({os.path.realpath(p) for p in map(expand, policy.get("ephemeral") or []) if p}):
+    ephemeral = sorted({os.path.realpath(p) for p in map(expand, policy.get("ephemeral") or []) if p})
+    for path in ephemeral:
         refuse_too_wide(path, hidden)
         os.makedirs(path, exist_ok=True)
         args += ["--overlay-src", path, "--tmp-overlay", path]
@@ -167,8 +168,8 @@ def filesystem_args(policy):
     for path in hidden:
         if any(under(path, c) for c in covered):
             continue
-        # Already invisible: inside a private tmpfs and not re-exposed by a bind.
-        if any(under(path, r) for r in PRIVATE_ROOTS) and not any(under(path, w) for w in writable):
+        # Already invisible: inside a private tmpfs and not re-exposed by a bind or overlay.
+        if any(under(path, r) for r in PRIVATE_ROOTS) and not any(under(path, w) for w in writable + ephemeral):
             continue
         covered.append(path)
         if os.path.isdir(path):
