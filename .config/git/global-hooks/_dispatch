@@ -1,0 +1,39 @@
+#!/bin/bash
+# AGENT_CONTEXT: global git hook dispatcher (ADR-018). core.hooksPath replaces a repo's
+#   own .git/hooks, so every hook name here chains to the repo's hook first, then pre-push
+#   adds the signed-commits gate.
+# DESIGN_PATTERN: opt-in per machine: git config --global core.hooksPath ~/.config/git/global-hooks
+#   A repo that sets its own core.hooksPath (e.g. dotfiles) overrides this and is unaffected.
+name="${HOOK_NAME:-$(basename "$0")}"
+# not --git-path: with core.hooksPath set that points back here
+common="$(git rev-parse --git-common-dir 2>/dev/null)"
+repo_hook="${common:+$common/hooks/$name}"
+stdin=""
+[[ "$name" == pre-push ]] && stdin="$(cat)"
+if [[ -n "$repo_hook" && -x "$repo_hook" ]]; then
+  if [[ "$name" == pre-push ]]; then
+    printf '%s\n' "$stdin" | "$repo_hook" "$@" || exit $?
+  else
+    exec "$repo_hook" "$@" # stdin passes through (post-rewrite, reference-transaction)
+  fi
+fi
+[[ "$name" == pre-push ]] || exit 0
+
+# Gate: commits being pushed that exist on no remote yet must carry a valid signature.
+status=0
+bad=()
+while read -r _ local_sha _ _remote_sha; do
+  [[ "$local_sha" =~ ^0+$ ]] && continue # branch deletion
+  while read -r sha sig; do
+    case "$sig" in G | U) ;; *) bad+=("${sha:0:10} ($sig)") ;; esac
+  done < <(git log --format='%H %G?' "$local_sha" --not --remotes 2>/dev/null)
+done <<<"$stdin"
+if ((${#bad[@]})); then
+  {
+    echo "push refused: commits without a valid signature (git log --format=%G? shows N = none):"
+    printf '  %s\n' "${bad[@]}"
+    echo "Sign them (git rebase --exec 'git commit --amend --no-edit -S' <base>) and push again."
+  } >&2
+  status=1
+fi
+exit $status

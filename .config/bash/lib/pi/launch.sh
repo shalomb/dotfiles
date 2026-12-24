@@ -9,7 +9,7 @@ _pi_run() {
   local before rc
   before="$(git rev-parse -q --verify HEAD 2>/dev/null)" || before=""
   _pi_run_inner "$@" && rc=0 || rc=$?
-  _pi_verify_signed "$before" || true
+  _pi_verify_signed "$before" || _pi_quarantine_unsigned "$before" || true
   return $rc
 }
 
