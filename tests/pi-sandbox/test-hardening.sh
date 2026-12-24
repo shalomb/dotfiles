@@ -71,6 +71,9 @@ bad="$(git -c commit.gpgsign=false commit-tree "$tree" -p "$before" -m viatree)"
 git update-ref refs/heads/side "$bad"
 check "other branch: verify flags unsigned" eval '! _pi_verify_signed "$before" 2>"$T/v.err"'
 check "other branch: warning names it" grep -q "${bad:0:10}" "$T/v.err"
+# ...and one on the checked-out branch as well: the other branch must not shadow it
+git -c commit.gpgsign=false commit -q --allow-empty -m head-unsigned
+check "both unsigned: quarantine still rewinds the checked-out branch" eval '_pi_quarantine_unsigned "$before" 2>/dev/null; [[ "$(git rev-parse HEAD)" == "$before" ]]'
 git branch -D side -q; git update-ref -d refs/heads/side 2>/dev/null
 # before is not an ancestor of HEAD (reset then commit)
 git -c commit.gpgsign=false commit -q --allow-empty -m a1
