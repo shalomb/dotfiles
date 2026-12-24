@@ -1,0 +1,129 @@
+# ADR-018: Run pi inside a bubblewrap sandbox
+
+- **Status:** Accepted
+- **Date:** 2026-12-24
+- **Decider(s):** repo owner
+- **Consulted:** none
+- **Informed:** users of `pi()`
+
+## Context
+
+pi is a coding agent that runs shell commands with the user's full rights. It should write only to the chosen repo and declared state paths, not read the user's secrets, and reach only declared network destinations.
+
+## Decision Drivers
+
+1. **DRV-01 Write containment:** one repo plus listed state paths.
+2. **DRV-02 Secret isolation:** files, env vars, sockets, host processes.
+3. **DRV-03 Egress control:** declared destinations only, including no direct IP, DNS or IPv6.
+4. **DRV-04 Fail closed:** never run unsandboxed silently.
+5. **DRV-05 Same workflow:** pi keeps working on the real repo in place.
+
+## Domain Quality Framework Alignment
+
+- **Domain Archetype:** Software & Code
+- **Primary Framework:** ISO/IEC 25010 & Evolutionary Architecture
+- **Guiding Quality Pillars:**
+  1. *Security:* confidentiality and integrity of the host.
+  2. *Usability:* no new step to start pi.
+
+## Decision
+
+`_pi_run` prefixes every launch (systemd scope or direct) with `lib/pi/pi-sandbox-exec`, driven by `.config/pi-sandbox/policy.yaml` (user copy `~/.config/pi-sandbox/policy.yaml`, override `PI_SANDBOX_POLICY`).
+
+- **Filesystem:** `--ro-bind / /`; private `/tmp`, `/run`, `/var/tmp`; writable binds for the git toplevel, its common git dir and the policy `write` paths; secrets in `hide` are covered by empty read-only mounts. Other repos stay readable.
+- **Git metadata:** `config`, `hooks` (also of submodules), `config.worktree` and linked-worktree pointer files are read-only, so the agent cannot plant commands that the host's git runs. A `.git` pointer that does not point back to its own worktree is refused.
+- **Processes and env:** private PID, IPC and UTS namespaces. The env is rebuilt from the policy allowlist; `*TOKEN*`, `*KEY*`, `*SECRET*`, `*PASSWORD*` are always dropped.
+- **Network:** the network namespace is always unshared. In `allowlist` mode an HTTP/CONNECT proxy on the host listens on a unix socket; `socat` relays `127.0.0.1:3128` to it inside. The proxy resolves names itself, refuses unlisted hosts and ports, IP literals, and non-public addresses (unless the name is in `allow_private`), and dials the address it checked.
+- **Fail closed:** missing tool, launcher or policy, invalid policy or unsupported git layout stops pi. Only `PI_SANDBOX=off` opts out, with a warning.
+
+Outside a git repository pi still starts, with no repo writable.
+
+### Deviations from the initial design
+
+1. **Python launcher** builds the bwrap argv instead of bash, because it also parses YAML and runs the proxy. `sandbox.sh` only selects it.
+2. **Agent dirs are throwaway overlays** (`ephemeral`). Real pi fails at startup on a read-only agent dir (`EROFS ... trust.json.lock`). Making the dir writable would let the agent plant extensions for later runs.
+3. **The auth file is writable**, not only readable. With a discarded write, a token refresh could rotate the refresh token and lose it.
+4. **Git `config`/`hooks` read-only**, added to close a host-execution escape.
+5. **`bg_run` uses plain bash:** `bg-scoped-bash` needs the systemd user bus, which is hidden. Background jobs share pi's memory scope.
+
+## Y-Statement
+
+| Dimension | Detail |
+|---|---|
+| **Context** | An agent runs arbitrary commands as the user. |
+| **Constraint(s)** | Unprivileged host, work on the repo in place (DRV-05). |
+| **Requirement(s)** | DRV-01 to DRV-04. |
+| **Decision** | bubblewrap plus a filtering proxy. |
+| **Alternatives Rejected** | OpenShell, firejail, Landlock only. |
+| **Rationale** | Small, local, no daemon, testable from `pi()`. |
+| **Tradeoff Accepted** | Denylist for secrets; no commit signing inside. |
+| **Decision Authority** | Repo owner; review 2027-03-24 |
+
+## Architectural Reification & Enforcement
+
+`make test-pi-sandbox` drives the real `pi()` with a stub `pi` running probes inside the sandbox. Every denial has a succeeding control; missing tools fail the run.
+
+## Consequences
+
+### Positive Outcomes (+ Gains)
++ A misbehaving agent cannot change other repos or HOME, or send data to unlisted hosts.
++ Policy is one declared file.
+
+### Negative Consequences & Trade-offs (- Costs & Accepted Debt)
+- **Signed commits fail inside the sandbox** when `commit.gpgsign=true`: `~/.gnupg` and the agent socket are hidden. Signing is not disabled; commit outside, or decide on a narrow signing bridge later.
+- `git push` over SSH and `gh` do not work inside: no keys, no SSH transport.
+- State that pi or extensions write in the agent dirs, other than `sessions`, `cache`, `tmp` and auth, is lost on exit. Add paths to `write` to keep them.
+- Tools that ignore `HTTP(S)_PROXY` have no network. New providers or registries must be added to `network.hosts`.
+- Needs `bubblewrap`, `socat`, `python3-yaml`, `git`.
+- Submodule working directories are refused as the chosen repo.
+
+### Residual Risks
+- **Auth file:** the active profile's credential is readable and writable by the agent, and it can send it to any allowed host.
+- **Allowed hosts are exfiltration channels:** the proxy does not inspect TLS. `api.github.com` in particular accepts uploads with any token the agent holds.
+- **Denylist:** a secret in an unlisted place (for example `.env` in another repo, tokens in `mcp.json`) stays readable.
+- **Writable repo is untrusted:** Makefiles, `.envrc`, new nested repos, and, in this dotfiles repo, shell config and the sandbox itself can be edited and later run unsandboxed. Review diffs.
+- **Sockets outside `/run` and `/tmp`** that are not listed remain connectable.
+- **Terminal:** the sandbox shares the controlling terminal (no `--new-session`, to keep job control); this relies on the kernel disabling legacy `TIOCSTI`.
+- Proxy-honouring is not a control: the closed network namespace is.
+
+## Alternatives Considered
+
+### Multi-Criteria Comparison Matrix
+
+| Criterion | bubblewrap (chosen) | OpenShell | firejail |
+|---|---|---|---|
+| DRV-01 Writes | High | High (isolated copy) | Medium |
+| DRV-02 Secrets | Medium (denylist) | High | Medium |
+| DRV-03 Egress | High | High | Medium |
+| DRV-05 In place | High | Low | High |
+| Reversibility | Two-way door | Two-way door | Two-way door |
+
+### Option A: bubblewrap + proxy (chosen)
+- **Why Chosen:** unprivileged, installed, no daemon.
+- **Key Caveat:** we own the policy and proxy code.
+
+### Option B: OpenShell (not adopted by default)
+Findings from `openshell --help`, `policy --help`, `policy update --help`, `sandbox --help`, `sandbox create --help`, `sandbox upload --help`; no sandbox was created.
+- **Writes:** sandboxes come from a container image or rootfs; the repo gets in via `--upload`/`download` (a copy, `.gitignore` applied) or driver mounts that need gateway opt-in.
+- **Secrets:** `--provider` attaches credentials without giving the sandbox the real values, which is stronger than our readable auth file.
+- **Network:** per-sandbox policy with endpoint rules (`host:port:access:protocol:enforcement`), per-binary and method/path rules, approval flow; stronger than our host allowlist.
+- **Why Rejected:** needs a gateway and images, and copying the repo breaks in-place worktree work (DRV-05).
+
+### Option C: firejail
+- **Why Rejected:** setuid binary, not installed, egress filtering still needs our proxy. Assessed from general knowledge, not tested here.
+
+### Option D: Landlock only
+- **Why Rejected:** does not scrub env, hide processes or close UDP by itself (DRV-02, DRV-03).
+
+## Revisit Criteria
+
+- Signing or push is needed inside the sandbox.
+- pi can use an OpenShell provider for model credentials.
+- A secret is found readable.
+
+## Evidence
+
+- test: `tests/pi-sandbox/test-writes.sh`: repo-only writes, symlinks, worktrees, forged `.git`, both launch paths, fail-closed, opt-out
+- test: `tests/pi-sandbox/test-secrets.sh`: credential files, sockets, env canaries, `/proc`
+- test: `tests/pi-sandbox/test-network.sh`: allow and deny mode, direct IPv4/IPv6/UDP, DNS, IP literals, private targets
+- manual: pi 1.11.0 with a fake key reached Anthropic through the proxy and got HTTP 401
