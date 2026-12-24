@@ -31,6 +31,7 @@ pi is a coding agent that runs shell commands with the user's full rights. It sh
 `_pi_run` prefixes every launch (systemd scope or direct) with `lib/pi/pi-sandbox-exec`, driven by `.config/pi-sandbox/policy.yaml` (user copy `~/.config/pi-sandbox/policy.yaml`, override `PI_SANDBOX_POLICY`).
 
 - **Filesystem:** `--ro-bind / /`; private `/tmp`, `/run`, `/var/tmp`; writable binds for the git toplevel, its common git dir and the policy `write` paths; secrets in `hide` are covered by empty read-only mounts. Other repos stay readable.
+- **Stub files:** `stub_files` paths are replaced by a read-only file, generated on the host at launch, holding only the declared string fields. `~/.claude.json` gets `userID` and `oauthAccount.accountUuid`, which pi's Anthropic attribution requires. A missing or malformed real file gives one warning and no stub; the file stays unreadable.
 - **Git metadata:** `config`, `hooks` (also of submodules), `config.worktree` and linked-worktree pointer files are read-only, so the agent cannot plant commands that the host's git runs. A `.git` pointer that does not point back to its own worktree is refused.
 - **Processes and env:** private PID, IPC and UTS namespaces. The env is rebuilt from the policy allowlist; `*TOKEN*`, `*KEY*`, `*SECRET*`, `*PASSWORD*` are always dropped.
 - **Network:** the network namespace is always unshared. In `allowlist` mode an HTTP/CONNECT proxy on the host listens on a unix socket; `socat` relays `127.0.0.1:3128` to it inside. The proxy resolves names itself, refuses unlisted hosts and ports, IP literals, and non-public addresses (unless the name is in `allow_private`), and dials the address it checked.
@@ -79,6 +80,8 @@ Outside a git repository pi still starts, with no repo writable.
 
 ### Residual Risks
 - **Auth file:** the active profile's credential is readable and writable by the agent, and it can send it to any allowed host.
+- **Account identifiers:** the agent can read the two `~/.claude.json` identifiers in the stub (not credentials) and send them to an allowed host.
+- **Session registry:** `$XDG_STATE_HOME/pi-registry` is writable and persists, because the session-registry extension otherwise fails with `attempt to write a readonly database`. It is shared by all sessions, so a misbehaving agent can read, falsify or delete records of other sessions, including file paths and digests that later sessions read.
 - **Allowed hosts are exfiltration channels:** the proxy does not inspect TLS. `api.github.com` in particular accepts uploads with any token the agent holds.
 - **Denylist:** a secret in an unlisted place (for example `.env` in another repo, tokens in `mcp.json`) stays readable.
 - **Writable repo is untrusted:** Makefiles, `.envrc`, new nested repos, and, in this dotfiles repo, shell config and the sandbox itself can be edited and later run unsandboxed. Review diffs.
@@ -125,5 +128,7 @@ Findings from `openshell --help`, `policy --help`, `policy update --help`, `sand
 
 - test: `tests/pi-sandbox/test-writes.sh`: repo-only writes, symlinks, worktrees, forged `.git`, both launch paths, fail-closed, opt-out
 - test: `tests/pi-sandbox/test-secrets.sh`: credential files, sockets, env canaries, `/proc`
+- test: `tests/pi-sandbox/test-state.sh`: stub `~/.claude.json`, writable session registry
 - test: `tests/pi-sandbox/test-network.sh`: allow and deny mode, direct IPv4/IPv6/UDP, DNS, IP literals, private targets
 - manual: pi 1.11.0 with a fake key reached Anthropic through the proxy and got HTTP 401
+- manual: real pi with real credentials (`--no-session -p`, personal profile) answered `pong` with empty stderr; no further state paths were needed
