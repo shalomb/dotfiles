@@ -57,7 +57,7 @@ Outside a git repository pi still starts, with no repo writable.
 | **Decision** | bubblewrap plus a filtering proxy. |
 | **Alternatives Rejected** | OpenShell, firejail, Landlock only. |
 | **Rationale** | Small, local, no daemon, testable from `pi()`. |
-| **Tradeoff Accepted** | Denylist for secrets; no commit signing inside. |
+| **Tradeoff Accepted** | Denylist for secrets; the agent can request signatures while pi runs. |
 | **Decision Authority** | Repo owner; review 2027-03-24 |
 
 ## Architectural Reification & Enforcement
@@ -71,7 +71,7 @@ Outside a git repository pi still starts, with no repo writable.
 + Policy is one declared file.
 
 ### Negative Consequences & Trade-offs (- Costs & Accepted Debt)
-- **Signed commits fail inside the sandbox** when `commit.gpgsign=true`: `~/.gnupg` and the agent socket are hidden. Signing is not disabled; commit outside, or decide on a narrow signing bridge later.
+- **Signing is mandatory and bridged** (`signing.required`, default true). The sandbox gets only gpg-agent's restricted extra socket (sign and decrypt, no key export), a copy of the public keyring, `no-autostart`, and a `git` wrapper first on `PATH` that forces `commit.gpgsign`, `tag.gpgsign` and `gpg.program` and refuses `-c`/`--config-env` on those keys, `gpg.*`, `user.signingkey`, and `--no-gpg-sign`/`--no-sign`. pi does not start when the agent socket or public keyring is missing. Residual risks: (1) a compromised agent can request signatures from your key while pi runs, using whatever the agent has unlocked or cached; (2) the wrapper does not stop a call to the real git binary, so after each session the host runs `_pi_verify_signed` over the new commits and warns on any that are not validly signed (a detection, not a block); (3) `signing.required: false` in the policy is a loud opt-out. Tests: `tests/pi-sandbox/test-signing.sh`.
 - `git push` over SSH and `gh` do not work inside: no keys, no SSH transport.
 - State that pi or extensions write in the agent dirs, other than `sessions`, `cache`, `tmp` and auth, is lost on exit. Add paths to `write` to keep them.
 - Tools that ignore `HTTP(S)_PROXY` have no network. New providers or registries must be added to `network.hosts`.

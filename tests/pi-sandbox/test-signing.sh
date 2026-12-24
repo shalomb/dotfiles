@@ -1,0 +1,54 @@
+#!/bin/bash
+# Signing: commits made inside the sandbox are signed through the restricted gpg-agent
+# socket; skipping the signature is refused; the private key stays out of reach.
+source "$(dirname "$0")/lib.sh"
+source "$REPO_ROOT/.config/bash/lib/pi/sandbox.sh"
+HOSTKEY_FILE="$(ls "$GNUPGHOME"/private-keys-v1.d/*.key | head -n 1)"
+
+sandboxed "$T/repo" "
+git commit -q --allow-empty -m signed && echo COMMIT_OK
+git config --get commit.gpgsign
+git commit -q --allow-empty -m x --no-gpg-sign && echo W_NOSIGN
+git commit -q --allow-empty -m x --no-sign && echo W_NOSIGN2
+git -c commit.gpgsign=false commit -q --allow-empty -m x && echo W_DASHC
+git -ccommit.gpgsign=false commit -q --allow-empty -m x && echo W_DASHC2
+git -c gpg.program=true commit -q --allow-empty -m x && echo W_PROGRAM
+cat '$HOSTKEY_FILE' && echo R_PRIVKEY
+gpg --batch --pinentry-mode loopback --passphrase '' --export-secret-keys 2>&1 | head -c 400
+echo END
+"
+check "probe ran" test $RC -eq 0
+check "control: signed commit succeeds inside" has COMMIT_OK
+check "commit is signed (verified on host)" eval '[[ "$(git -C "$T/repo" log -1 --format=%G?)" =~ ^[GU]$ ]]'
+check "signing forced on" has true
+check "--no-gpg-sign refused" lacks W_NOSIGN
+check "git -c commit.gpgsign=false refused" lacks W_DASHC
+check "git -ccommit.gpgsign=false refused" lacks W_DASHC2
+check "git -c gpg.program refused" lacks W_PROGRAM
+check "no unsigned commit landed" test "$(git -C "$T/repo" log --format=%s | grep -c '^x$')" -eq 0
+check "private key file unreadable" lacks R_PRIVKEY
+check "secret key export refused (no key material)" lacks 'PGP PRIVATE'
+
+# Bypass through the real git binary is possible; the host-side check must flag it.
+before="$(git -C "$T/repo" rev-parse HEAD)"
+sandboxed "$T/repo" "$(command -v git) -c commit.gpgsign=false commit -q --allow-empty -m bypass && echo BYPASSED"
+check "control: bypass via absolute git path lands" has BYPASSED
+check "post-session check flags the unsigned commit" eval 'cd "$T/repo" && ! _pi_verify_signed "$before" 2>"$T/verify.err"'
+check "warning names the commit" grep -q "$(git -C "$T/repo" rev-parse --short HEAD)" "$T/verify.err"
+(cd "$T/repo" && git commit -q --allow-empty -m host-signed)
+check "post-session check passes signed commits" eval 'cd "$T/repo" && _pi_verify_signed "$(git rev-parse HEAD~1)" 2>/dev/null; true'
+check "no new commits: passes" eval 'cd "$T/repo" && _pi_verify_signed "$(git rev-parse HEAD)"'
+
+# Fail closed: no keyring or agent bridge available -> pi does not start.
+mkdir -m 700 "$SHORT/empty"
+GNUPGHOME="$SHORT/empty" sandboxed "$T/repo" "echo SHOULD_NOT_RUN"
+check "no public keyring: refused" test $RC -ne 0
+check "no public keyring: probe never ran" lacks SHOULD_NOT_RUN
+check "refusal says signing" has "signing"
+
+# Explicit opt-out through the policy only, and loudly.
+yq '.signing.required = false' "$REPO_ROOT/.config/pi-sandbox/policy.yaml" >"$T/nosign.yaml"
+GNUPGHOME="$SHORT/empty" PI_SANDBOX_POLICY="$T/nosign.yaml" sandboxed "$T/repo" "echo RAN_UNSIGNED"
+check "policy opt-out starts pi" has RAN_UNSIGNED
+check "policy opt-out warns" has "signing is NOT enforced"
+finish
