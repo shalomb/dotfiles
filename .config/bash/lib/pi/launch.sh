@@ -6,7 +6,7 @@
 #   Both paths run pi inside the sandbox (sandbox.sh, ADR-018).
 
 _pi_run() {
-  local before rc
+  local before rc _PI_SIGNING_STRICT=0
   before="$(git rev-parse -q --verify HEAD 2>/dev/null)" || before=""
   _pi_run_inner "$@" && rc=0 || rc=$?
   _pi_verify_signed "$before" || _pi_quarantine_unsigned "$before" || true

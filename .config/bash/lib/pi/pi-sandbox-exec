@@ -441,6 +441,8 @@ def main(command):
             env["NO_PROXY"] = env["no_proxy"] = "localhost,127.0.0.1,::1"
             env["NODE_USE_ENV_PROXY"] = "1"
             command = ["/bin/sh", "-c", RELAY, "sh", *command]
+        if os.environ.get("PI_SIGNING_STRICT") == "1" and not signing_required(policy):
+            raise Refuse("the remote requires signed commits: policy signing.required=false is refused")
         if signing_required(policy):
             filesystem += signing_setup(host_dir, env)
         else:
