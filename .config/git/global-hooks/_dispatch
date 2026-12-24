@@ -19,14 +19,27 @@ if [[ -n "$repo_hook" && -x "$repo_hook" ]]; then
 fi
 [[ "$name" == pre-push ]] || exit 0
 
-# Gate: commits being pushed that exist on no remote yet must carry a valid signature.
+# Gate: commits being pushed that the remote does not have yet must carry a valid signature.
+# "Has" comes from the remote itself (ls-remote), not from refs/remotes/*: a repo's own
+# remote-tracking refs are writable by anything running in it and can be forged.
 status=0
 bad=()
+known=()
+if [[ -n "$stdin" ]]; then
+  if remote_refs="$(git ls-remote "$2" 2>/dev/null)"; then
+    while read -r sha _; do
+      git cat-file -e "$sha^{commit}" 2>/dev/null && known+=("$sha")
+    done <<<"$remote_refs"
+  else
+    echo "push refused: cannot ask $2 which commits it already has (needed to check signatures)." >&2
+    exit 1
+  fi
+fi
 while read -r _ local_sha _ _remote_sha; do
   [[ "$local_sha" =~ ^0+$ ]] && continue # branch deletion
   while read -r sha sig; do
     case "$sig" in G | U) ;; *) bad+=("${sha:0:10} ($sig)") ;; esac
-  done < <(git log --format='%H %G?' "$local_sha" --not --remotes 2>/dev/null)
+  done < <(git log --format='%H %G?' "$local_sha" ${known[@]:+--not "${known[@]}"} 2>/dev/null)
 done <<<"$stdin"
 if ((${#bad[@]})); then
   {

@@ -8,7 +8,7 @@ write:
   - $PI_CODING_AGENT_DIR/sessions
   - $PI_CODING_AGENT_DIR/cache
   - $PI_CODING_AGENT_DIR/tmp
-  - ~/.cache/pi-diag
+  - ~/.cache/pi-diag   # pi's own diagnostics; the proxy log is NOT here (host-only ~/.cache/pi-sandbox)
   # session-registry extension (sqlite db plus its WAL files)
   - $XDG_STATE_HOME/pi-registry
 
@@ -81,6 +81,22 @@ hide:
   - ~/.cargo/credentials*
   # other agents and services
   - ~/.claude
+  - ~/.gemini
+  - ~/.copilot
+  - ~/.cursor
+  - ~/.jfrog
+  - ~/.config/mcp
+  - ~/.config/mcphub
+  - ~/.config/opencode
+  - ~/.config/infracost
+  - ~/.config/fabric
+  - ~/.config/pypoetry
+  - ~/.config/configstore
+  - ~/.config/Code
+  - ~/.config/envman
+  - ~/.config/harness
+  - ~/.config/tpcli
+  - ~/.cache/pi-sandbox
   - ~/.claude.json*
   - ~/.codex
   - ~/.cli-m365*

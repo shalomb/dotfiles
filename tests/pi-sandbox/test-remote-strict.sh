@@ -46,6 +46,21 @@ PI_SIGNING_QUARANTINE=off sandboxed "$T/repo" "$(command -v git) -c commit.gpgsi
 check "ruleset: quarantine opt-out ignored" test "$(git -C "$T/repo" rev-parse HEAD)" = "$before"
 unset GH_RULES
 
+# --- remote URL spellings that still point at GitHub
+export GH_RULES='[{"type":"required_signatures"}]'
+for url in https://github.com/o/r/ git@github.com:o/r.git ssh://git@github.com/o/r.git git@github-work:o/r.git; do
+  git -C "$T/repo" remote set-url origin "$url"
+  PI_SANDBOX=off run
+  check "ruleset via $url: PI_SANDBOX=off refused" test $RC -ne 0
+done
+GH_FAIL=1 PI_SANDBOX=off run
+check "github-like alias, outage: fails closed" test $RC -ne 0
+git -C "$T/repo" remote set-url origin https://gitlab.com/o/r.git
+GH_FAIL=1 run
+check "other forge: default policy" has RAN
+git -C "$T/repo" remote set-url origin https://github.com/o/r.git
+unset GH_RULES
+
 # --- required by classic branch protection
 export GH_PROT='{"url":"x","enabled":true}'
 PI_SANDBOX=off run
@@ -67,7 +82,7 @@ mv "$T/gh.away" "$T/bin/gh"
 check "no gh at all: refused" test $RC -ne 0
 
 # --- nothing to ask
-git -C "$T/repo" remote set-url origin /srv/not-github.git
+git -C "$T/repo" remote set-url origin /srv/github-mirror.git
 GH_FAIL=1 run
 check "non-GitHub remote: default policy" has RAN
 git -C "$T/repo" remote remove origin

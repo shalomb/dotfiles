@@ -29,7 +29,12 @@ _pi_sandbox_cmd() {
 _pi_signing_remote_state() {
   local url owner repo branch default b out rc state=none
   url="$(git remote get-url origin 2>/dev/null)" || { echo none; return; }
-  [[ "$url" =~ github\.com[:/]+([^/]+)/([^/]+)$ ]] || { echo none; return; }
+  # Anything that names github (github.com, an ssh alias such as github-work) is asked.
+  local host=""
+  if [[ "$url" =~ ^[a-zA-Z+.-]+://([^/@]*@)?([^/:]+) ]]; then host="${BASH_REMATCH[2]}"
+  elif [[ "$url" =~ ^([^/@]*@)?([^/:]+): ]]; then host="${BASH_REMATCH[2]}"; fi
+  [[ "${host,,}" == *github* ]] || { echo none; return; }
+  [[ "$url" =~ [:/]+([^/:]+)/([^/]+)/?$ ]] || { echo unknown; return; }
   owner="${BASH_REMATCH[1]}"
   repo="${BASH_REMATCH[2]%.git}"
   command -v gh >/dev/null && command -v jq >/dev/null || { echo unknown; return; }
@@ -74,14 +79,43 @@ _pi_signing_strict() {
   return 0
 }
 
+# _pi_refs_snapshot: sets _PI_REFS_BEFORE to the tips of all branches and tags. Call it
+# at session start (as a local) so the gates below also see commits on other branches.
+_pi_refs_snapshot() {
+  _PI_REFS_BEFORE="$(git for-each-ref --format='%(objectname)' refs/heads refs/tags 2>/dev/null)" || _PI_REFS_BEFORE=""
+  return 0
+}
+
+# _pi_new_commits <commit-before>: prints "<sha> <%G?>" for every commit made since the
+# session start: on HEAD, and (with a snapshot) on any branch or tag. Returns 1 when
+# git cannot answer, so a broken range is never mistaken for "nothing new".
+_pi_new_commits() {
+  local before="${1:-}" out sha
+  local -a args=(HEAD) known=()
+  git rev-parse --git-dir >/dev/null 2>&1 || return 0 # not in a repository: nothing to check
+  git rev-parse -q --verify HEAD >/dev/null 2>&1 || args=()
+  [[ -n "$before" ]] && known+=("$before")
+  if [[ -n "${_PI_REFS_BEFORE+x}" ]]; then
+    args+=(--branches --tags)
+    while read -r sha; do [[ -n "$sha" ]] && known+=("$sha"); done <<<"$_PI_REFS_BEFORE"
+  fi
+  ((${#args[@]})) || return 0
+  out="$(git log --reverse --topo-order --format='%H %G?' "${args[@]}" ${known[@]:+--not "${known[@]}"} 2>/dev/null)" || return 1
+  [[ -z "$out" ]] || printf '%s\n' "$out"
+}
+
 # _pi_verify_signed <commit-before>: host-side check after a session. Every commit
-# made since <commit-before> must carry a signature that is not bad, missing or
-# unverifiable. Warns on stderr and returns 1 otherwise. Complements the sandbox
-# wrapper, which cannot stop a call to the real git binary.
+# made since the session start must carry a signature that is not bad, missing or
+# unverifiable. Warns on stderr and returns 1 otherwise (also when git cannot tell).
+# Complements the sandbox wrapper, which cannot stop a call to the real git binary.
 _pi_verify_signed() {
-  local before="${1:-}" line bad=0
-  [[ -n "$before" ]] || return 0
+  local sha status bad=0 commits
+  commits="$(_pi_new_commits "${1:-}")" || {
+    echo "pi sandbox: WARNING: cannot read the commits made in this session; signatures NOT verified" >&2
+    return 1
+  }
   while read -r sha status; do
+    [[ -n "$sha" ]] || continue
     case "$status" in
       G | U) ;;
       *)
@@ -89,27 +123,34 @@ _pi_verify_signed() {
         bad=1
         ;;
     esac
-  done < <(git log --format='%H %G?' "$before..HEAD" 2>/dev/null)
+  done <<<"$commits"
   return "$bad"
 }
 
-# _pi_quarantine_unsigned <commit-before>: hard gate after a session. Keeps every commit
-# since <commit-before> on refs/pi-quarantine/<branch>-<time> and rewinds the branch to
-# just before the oldest one that is not validly signed. Needs a linear history on a
-# checked-out branch; otherwise it only warns. PI_SIGNING_QUARANTINE=off disables it.
+# _pi_quarantine_unsigned <commit-before>: hard gate after a session. Keeps the checked-out
+# branch on refs/pi-quarantine/<branch>-<time> and rewinds it to just before the oldest
+# unsigned commit made in the session. A merge in the range, a detached HEAD or an unsigned
+# root commit only warns (commits stay). Commits on other branches are only reported by
+# _pi_verify_signed. PI_SIGNING_QUARANTINE=off disables it, except under a strict remote.
 _pi_quarantine_unsigned() {
-  local before="${1:-}" sha status bad="" branch ref
-  [[ -n "$before" ]] || return 0
+  local before="${1:-}" sha status bad="" branch ref commits
   [[ "${PI_SIGNING_QUARANTINE:-}" != off || "${_PI_SIGNING_STRICT:-0}" == 1 ]] || return 0
+  commits="$(_pi_new_commits "$before")" || { echo "pi sandbox: cannot read the session's commits: nothing quarantined" >&2; return 1; }
   while read -r sha status; do
+    [[ -n "$sha" ]] || continue
     case "$status" in G | U) ;; *) bad="$sha"; break ;; esac
-  done < <(git log --reverse --format='%H %G?' "$before..HEAD" 2>/dev/null)
+  done <<<"$commits"
   [[ -n "$bad" ]] || return 0
   branch="$(git symbolic-ref -q --short HEAD)" || { echo "pi sandbox: detached HEAD: unsigned commits left in place" >&2; return 1; }
-  if ! git merge-base --is-ancestor "$before" HEAD || [[ -n "$(git rev-list --merges "$before..HEAD")" ]]; then
-    echo "pi sandbox: history is not linear since the session start: unsigned commits left in place" >&2
+  git merge-base --is-ancestor "$bad" HEAD 2>/dev/null || {
+    echo "pi sandbox: the unsigned commit is not on $branch (other branch or tag): left in place" >&2
+    return 1
+  }
+  if [[ -n "$(git rev-list --merges "$bad..HEAD")" ]]; then
+    echo "pi sandbox: merge commits after the first unsigned commit: left in place" >&2
     return 1
   fi
+  git rev-parse -q --verify "$bad^" >/dev/null || { echo "pi sandbox: the unsigned commit is a root commit: left in place" >&2; return 1; }
   ref="refs/pi-quarantine/${branch}-$(date +%s)"
   git update-ref "$ref" HEAD || return 1
   if git reset -q --keep "$bad^"; then
