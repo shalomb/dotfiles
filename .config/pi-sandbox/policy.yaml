@@ -1,6 +1,7 @@
 # AGENT_CONTEXT: default sandbox policy for pi() (ADR-018). User copy at
 #   ~/.config/pi-sandbox/policy.yaml replaces it; PI_SANDBOX_POLICY=<file> overrides both.
-# Paths: ~ and $VARS expand (an entry with an unset variable is skipped).
+# Paths: ~ and $VARS expand (an entry with an unset variable is skipped;
+#   XDG_STATE_HOME defaults to ~/.local/state).
 
 # Writable besides the chosen git repo and a private /tmp. Created if missing.
 write:
@@ -8,6 +9,8 @@ write:
   - $PI_CODING_AGENT_DIR/cache
   - $PI_CODING_AGENT_DIR/tmp
   - ~/.cache/pi-diag
+  # session-registry extension (sqlite db plus its WAL files)
+  - $XDG_STATE_HOME/pi-registry
 
 # Writable inside, discarded on exit (overlay): pi needs lock and state files
 # here, but must not be able to plant extensions or settings for later runs.
@@ -18,6 +21,14 @@ ephemeral:
 # The one readable credential: pi needs it for model calls. Writable so that
 # OAuth token refresh persists.
 auth_file: $PI_CODING_AGENT_DIR/auth.json
+
+# Generated at launch: inside the sandbox the path is a read-only JSON file with
+# only these (string) fields of the real one. Missing or malformed: no stub.
+stub_files:
+  # Anthropic attribution (pi-background-tasks) needs the account identity.
+  ~/.claude.json:
+    - userID
+    - oauthAccount.accountUuid
 
 # Unreadable inside the sandbox (globs allowed; missing paths are ignored).
 # This is a denylist: add every new credential location here.
