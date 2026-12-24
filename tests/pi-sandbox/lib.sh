@@ -1,7 +1,8 @@
 # shellcheck shell=bash
 # Shared harness: drives the real pi() from this worktree with a stub `pi` that runs a
-# probe script inside the sandbox. Isolated HOME under tests/pi-sandbox/.tmp.* (not /tmp,
-# which the sandbox replaces with a private tmpfs). Missing tools FAIL, never skip.
+# probe script inside the sandbox. Isolated HOME, stub and probe live under
+# tests/pi-sandbox/.tmp.*, or under ~/.cache when the checkout is in a directory the
+# sandbox replaces with a private tmpfs. Missing tools FAIL, never skip.
 set -u
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 REPO_ROOT="$(cd "$HERE/../.." && pwd -P)"
@@ -21,7 +22,14 @@ finish() {
   echo "$FAILS failure(s)"; exit 1
 }
 
-T="$(mktemp -d "$HERE/.tmp.XXXXXX")"
+BASE="$HERE"
+case "$HERE/" in
+  /tmp/* | /run/* | /var/tmp/*)
+    BASE="$(realpath -m "${XDG_CACHE_HOME:-$HOME/.cache}")"
+    mkdir -p "$BASE"
+    ;;
+esac
+T="$(mktemp -d "$BASE/.tmp.XXXXXX")"
 PIDS=()
 SHORT="$(mktemp -d /tmp/pisb.XXXXXX)"
 cleanup() {

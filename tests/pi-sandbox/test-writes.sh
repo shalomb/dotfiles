@@ -84,6 +84,15 @@ PI_CODING_AGENT_DIR="$HOME/.pi/agent" sandboxed "$T/repo" "echo x > '$T/other/pr
 check "preset dir: repo write" test -f "$T/repo/preset"
 check "preset dir: outside denied" test ! -e "$T/other/preset"
 
+# a repo under /tmp is bound over the private tmpfs; its siblings stay invisible
+make_repo "$SHORT/repo"
+mkdir "$SHORT/sibling"
+sandboxed "$SHORT/repo" "echo x > in-tmp-repo; echo x > '$SHORT/sibling/new' && echo W_SIBLING"
+check "repo under /tmp: probe ran" has STUB_RAN
+check "repo under /tmp: writable" test -f "$SHORT/repo/in-tmp-repo"
+check "repo under /tmp: sibling not writable" test ! -e "$SHORT/sibling/new"
+check "repo under /tmp: sibling write fails" lacks W_SIBLING
+
 # fail closed: never fall back to an unsandboxed launch
 refuses() { # <name>
   check "$1: non-zero" test $RC -ne 0

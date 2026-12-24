@@ -57,4 +57,10 @@ check "no env canary (env and /proc)" lacks CANARY_env
 check "control: PI_* passes" has PI_VISIBLE=VISIBLE_pi
 check "control: /proc environ readable" eval 'grep -A100000 ^PROC <<<"$OUT" | grep ^PATH= >/dev/null'
 check "secret env paths not exported" lacks "^(SSH_AUTH_SOCK|GNUPGHOME)="
+
+# HOME under /tmp: the agent-dir overlay must not re-expose hidden files
+seed "$SHORT/home/.pi/agent/auth.json" CANARY_tmp_home
+HOME="$SHORT/home" sandboxed "$T/repo" "cat '$SHORT/home/.pi/agent/auth.json'; echo DONE"
+check "HOME under /tmp: probe ran" has DONE
+check "HOME under /tmp: shared auth hidden" lacks CANARY_tmp_home
 finish
