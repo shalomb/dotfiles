@@ -47,6 +47,17 @@ Outside a git repository pi still starts, with no repo writable.
 4. **Git `config`/`hooks` read-only**, added to close a host-execution escape.
 5. **`bg_run` uses plain bash:** `bg-scoped-bash` needs the systemd user bus, which is hidden. Background jobs share pi's memory scope.
 
+### Review hardening (adversarial review of this branch)
+
+6. **Proxy log is host-only:** `~/.cache/pi-sandbox/proxy.log`, outside every writable path, opened with `O_NOFOLLOW` (a symlink refuses the launch) and logging only a sanitized method, host and port. It used to live in the writable `~/.cache/pi-diag`, where a planted symlink made the host append agent-chosen text to any file.
+7. **More credential stores hidden** (`~/.gemini`, `~/.copilot`, `~/.cursor`, `~/.jfrog`, several `~/.config/*` stores). It is still a denylist; the revisit trigger below covers new finds.
+8. **`config.worktree` is pinned** read-only (created empty if missing) when `extensions.worktreeConfig` is on, so the agent cannot plant `gpg.program` or `core.fsmonitor` for the host's git.
+9. **The chosen repo may sit inside a hidden host share** (`/media`, `/mnt`); it is bound after the share is hidden. A repo inside a hidden path of `$HOME` is still refused.
+10. **Post-session gates:** a snapshot of branch and tag tips at launch lets `_pi_verify_signed` see commits on any branch; an unborn HEAD is checked; a `before` that is no longer an ancestor still quarantines; a failing `git log` is a failure, not a pass. Only the checked-out branch is rewound; unsigned commits elsewhere are reported.
+11. **The pre-push gate asks the remote** (`git ls-remote`) which commits it has, instead of trusting `refs/remotes/*`, which the agent can forge. If the remote cannot be asked, the push is refused.
+12. **The git wrapper also refuses abbreviations** of `--no-gpg-sign` (git accepts `--no-gpg`). It stays advisory: `git commit-tree` and the real binary bypass it, and the host checks are authoritative.
+13. **Remote detection** parses the host of the origin URL: any host containing `github` (ssh aliases too) is asked; an unparseable one is `unknown` (fails closed).
+
 ## Y-Statement
 
 | Dimension | Detail |
@@ -90,6 +101,10 @@ Outside a git repository pi still starts, with no repo writable.
 - **Allowed hosts are exfiltration channels:** the proxy does not inspect TLS. `api.github.com` in particular accepts uploads with any token the agent holds.
 - **Denylist:** a secret in an unlisted place (for example `.env` in another repo, tokens in `mcp.json`) stays readable.
 - **Writable repo is untrusted:** Makefiles, `.envrc`, new nested repos, and, in this dotfiles repo, shell config and the sandbox itself can be edited and later run unsandboxed. Review diffs.
+- **Dotfiles repo as the chosen repo:** files hardlinked into `$HOME` become writable through it: `~/.ssh/config` (ProxyCommand), `~/.gnupg/gpg-agent.conf` (pinentry-program), `gpg.conf`, shell config and the sandbox files. Run pi elsewhere, or review those diffs before the next login or git call.
+- **Kernel keyrings** (user and session) are not isolated; the sandbox does not hide keys held there.
+- **Worktrees added during a session:** `config.worktree` is pinned for worktrees that exist at launch only. A new linked worktree can get one, which matters only if the host later runs git inside it.
+- **`core.hooksPath` is global** when the tracked git config is deployed: tools that install into `.git/hooks` (for example `pre-commit install`) need the repo's own `core.hooksPath` or fail to take effect.
 - **Sockets outside `/run` and `/tmp`** that are not listed remain connectable.
 - **Terminal:** the sandbox shares the controlling terminal (no `--new-session`, to keep job control); this relies on the kernel disabling legacy `TIOCSTI`.
 - Proxy-honouring is not a control: the closed network namespace is.
@@ -134,6 +149,7 @@ Findings from `openshell --help`, `policy --help`, `policy update --help`, `sand
 - test: `tests/pi-sandbox/test-writes.sh`: repo-only writes, symlinks, worktrees, forged `.git`, both launch paths, fail-closed, opt-out
 - test: `tests/pi-sandbox/test-secrets.sh`: credential files, sockets, env canaries, `/proc`
 - test: `tests/pi-sandbox/test-state.sh`: stub `~/.claude.json`, writable session registry
+- test: `tests/pi-sandbox/test-hardening.sh`: proxy-log symlink, credential coverage, `config.worktree`, hidden shares, quarantine edge cases
 - test: `tests/pi-sandbox/test-network.sh`: allow and deny mode, direct IPv4/IPv6/UDP, DNS, IP literals, private targets
 - manual: pi 1.11.0 with a fake key reached Anthropic through the proxy and got HTTP 401
 - manual: real pi with real credentials (`--no-session -p`, personal profile) answered `pong` with empty stderr; no further state paths were needed
