@@ -57,6 +57,10 @@ setup() {
   [ ! -f "$BATS_TEST_TMPDIR/fzf.in" ]
 }
 @test "chooser: pick existing worktree => cd + --continue" {
+  # pi names a session dir after the cwd: leading / dropped, / => -, wrapped in --
+  local wt="$HOME/play/repo/.worktrees/feat-a" sdir
+  sdir="$PI_PROFILE_DIR/personal/sessions/--$(printf %s "${wt#/}" | tr / -)--"
+  mkdir -p "$sdir"; : >"$sdir/1700000000000_x.jsonl"
   cd "$HOME/play/repo"; PI_FORCE_TTY=1 FZF_PICK_ROW=3 pi
   grep -q "feat-a|.*|--continue" "$PI_LOG"
 }

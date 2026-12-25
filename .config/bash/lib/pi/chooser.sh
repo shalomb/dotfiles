@@ -21,7 +21,8 @@ _pi_should_choose() {
 
 # Newest session timestamp for a path (file scan fallback); 0 if none
 _pi_newest_session() {
-  local enc="--${1//\//-\>--}--" dir f ts newest=0
+  local p="${1#/}" dir f ts newest=0 enc
+  enc="--${p//\//-}--"
   dir="$2/sessions/$enc"
   [[ -d "$dir" ]] || { echo 0; return; }
   for f in "$dir"/*.jsonl; do
