@@ -49,6 +49,20 @@ check "hidden share: repo works" has COMMITTED
 check "hidden share: probe ran" has DONE
 check "hidden share: commit landed" test "$(git -C "$T/shares/repo" log -1 --format=%s)" = in-share
 check "hidden share: siblings stay hidden" lacks SIB
+
+# the same, on a real mount (private user+mount namespace): a repo on a mounted hidden share
+mkdir -p "$T/mnt"
+export T REPO_ROOT SIGNKEY
+export -f sandboxed make_repo
+OUT="$(unshare -Urm bash -c '
+  mount -t tmpfs tmpfs "$T/mnt" && make_repo "$T/mnt/repo" && mkdir "$T/mnt/sibling" && echo SIB >"$T/mnt/sibling/f" || { echo MOUNTFAIL; exit 1; }
+  yq ".hide += [\"$T/mnt\"] | .share_roots += [\"$T/mnt\"]" "$REPO_ROOT/.config/pi-sandbox/policy.yaml" >"$T/mnt.yaml"
+  PI_SANDBOX_POLICY="$T/mnt.yaml" sandboxed "$T/mnt/repo" "echo x > f && git add f && git commit -qm on-mount && echo COMMITTED; cat \"$T/mnt/sibling/f\"; echo DONE"
+  echo "$OUT"; git -C "$T/mnt/repo" log -1 --format=SUBJECT:%s' 2>&1)"
+check "real mount: repo works" has COMMITTED
+check "real mount: probe ran" has DONE
+check "real mount: commit landed" has SUBJECT:on-mount
+check "real mount: siblings stay hidden" lacks SIB
 mkdir -p "$HOME/.ssh"; make_repo "$HOME/.ssh/repo"
 sandboxed "$HOME/.ssh/repo" "echo SHOULD_NOT_RUN"
 check "repo inside ~/.ssh: still refused" test $RC -ne 0
