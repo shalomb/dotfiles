@@ -39,6 +39,12 @@ signing:
 
 # Unreadable inside the sandbox (globs allowed; missing paths are ignored).
 # This is a denylist: add every new credential location here.
+# Hidden host shares that may contain the chosen repo (it is bound after the share
+# is hidden). A repo inside any other hidden path is refused.
+share_roots:
+  - /media
+  - /mnt
+
 hide:
   # keys, password stores, agents
   - ~/.ssh

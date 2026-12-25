@@ -186,12 +186,16 @@ def hidden_paths(policy):
     return sorted(found)
 
 
-def refuse_too_wide(path, hidden, repo=False):
-    """The chosen repo may live inside a hidden host share (/media, /mnt), never inside a hidden path of HOME."""
+def share_roots(policy):
+    return [os.path.realpath(r) for r in map(expand, policy.get("share_roots") or []) if r]
+
+
+def refuse_too_wide(path, hidden, repo=False, shares=()):
+    """The chosen repo may live inside a hidden host share (policy share_roots), never inside another hidden path."""
     home = os.path.realpath(os.path.expanduser("~"))
     if under(home, path):
         raise Refuse(f"refusing to make {path} writable: it contains HOME")
-    if any(under(path, h) and not (repo and not under(h, home)) for h in hidden):
+    if any(under(path, h) and not (repo and any(under(h, r) for r in shares)) for h in hidden):
         raise Refuse(f"refusing to make {path} writable: it is inside a hidden path")
 
 
@@ -212,7 +216,7 @@ def filesystem_args(policy):
     if repo:
         top, gitdir, common = repo
         for path in (top, common):  # common is bound even when inside top: a mount point can't be renamed
-            refuse_too_wide(path, hidden, repo=True)
+            refuse_too_wide(path, hidden, repo=True, shares=share_roots(policy))
             # inside a hidden share: bind after the share is hidden, or the tmpfs would cover it
             (late if any(under(path, h) for h in hidden) else writable).append(path)
     else:
