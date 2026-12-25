@@ -106,7 +106,7 @@ Outside a git repository pi still starts, with no repo writable.
 - **Worktrees added during a session:** `config.worktree` is pinned for worktrees that exist at launch only. A new linked worktree can get one, which matters only if the host later runs git inside it.
 - **`core.hooksPath` is global** when the tracked git config is deployed: tools that install into `.git/hooks` (for example `pre-commit install`) need the repo's own `core.hooksPath` or fail to take effect.
 - **Quarantine snapshot:** it covers `refs/heads` and `refs/tags` only. Commits that exist only on other refs (for example `refs/custom/*`) are not checked by the host.
-- **Hidden-share case untested on a real mount:** `test-hardening.sh` uses a stand-in directory for `/media`, not a real mount.
+- **Hidden-share case on a real mount:** `test-hardening.sh` also runs it on a tmpfs mounted in a private user+mount namespace (`unshare -Urm`). A mount made by the host, such as a Parallels share or FUSE, is not covered.
 - **Sockets outside `/run` and `/tmp`** that are not listed remain connectable.
 - **Terminal:** the sandbox shares the controlling terminal (no `--new-session`, to keep job control); this relies on the kernel disabling legacy `TIOCSTI`.
 - Proxy-honouring is not a control: the closed network namespace is.
