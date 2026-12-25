@@ -52,7 +52,7 @@ Outside a git repository pi still starts, with no repo writable.
 6. **Proxy log is host-only:** `~/.cache/pi-sandbox/proxy.log`, outside every writable path, opened with `O_NOFOLLOW` (a symlink refuses the launch) and logging only a sanitized method, host and port. It used to live in the writable `~/.cache/pi-diag`, where a planted symlink made the host append agent-chosen text to any file.
 7. **More credential stores hidden** (`~/.gemini`, `~/.copilot`, `~/.cursor`, `~/.jfrog`, several `~/.config/*` stores). It is still a denylist; the revisit trigger below covers new finds.
 8. **`config.worktree` is pinned** read-only (created empty if missing) when `extensions.worktreeConfig` is on, so the agent cannot plant `gpg.program` or `core.fsmonitor` for the host's git.
-9. **The chosen repo may sit inside a hidden host share** (`/media`, `/mnt`); it is bound after the share is hidden. A repo inside a hidden path of `$HOME` is still refused.
+9. **The chosen repo may sit inside a hidden host share** (`/media`, `/mnt`); it is bound after the share is hidden. The allowed shares are the policy key `share_roots`; a repo inside any other hidden path (a hidden `$HOME` path, or `$GNUPGHOME` or the tmux socket directory outside `$HOME`) is refused.
 10. **Post-session gates:** a snapshot of branch and tag tips at launch lets `_pi_verify_signed` see commits on any branch; an unborn HEAD is checked; a `before` that is no longer an ancestor still quarantines; a failing `git log` is a failure, not a pass. Only the checked-out branch is rewound; unsigned commits elsewhere are reported.
 11. **The pre-push gate asks the remote** (`git ls-remote`) which commits it has, instead of trusting `refs/remotes/*`, which the agent can forge. If the remote cannot be asked, the push is refused.
 12. **The git wrapper also refuses abbreviations** of `--no-gpg-sign` (git accepts `--no-gpg`). It stays advisory: `git commit-tree` and the real binary bypass it, and the host checks are authoritative.
@@ -105,6 +105,8 @@ Outside a git repository pi still starts, with no repo writable.
 - **Kernel keyrings** (user and session) are not isolated; the sandbox does not hide keys held there.
 - **Worktrees added during a session:** `config.worktree` is pinned for worktrees that exist at launch only. A new linked worktree can get one, which matters only if the host later runs git inside it.
 - **`core.hooksPath` is global** when the tracked git config is deployed: tools that install into `.git/hooks` (for example `pre-commit install`) need the repo's own `core.hooksPath` or fail to take effect.
+- **Quarantine snapshot:** it covers `refs/heads` and `refs/tags` only. Commits that exist only on other refs (for example `refs/custom/*`) are not checked by the host.
+- **Hidden-share case untested on a real mount:** `test-hardening.sh` uses a stand-in directory for `/media`, not a real mount.
 - **Sockets outside `/run` and `/tmp`** that are not listed remain connectable.
 - **Terminal:** the sandbox shares the controlling terminal (no `--new-session`, to keep job control); this relies on the kernel disabling legacy `TIOCSTI`.
 - Proxy-honouring is not a control: the closed network namespace is.

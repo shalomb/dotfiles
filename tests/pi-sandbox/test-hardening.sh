@@ -43,7 +43,7 @@ git -C "$T/repo" config --unset extensions.worktreeConfig
 
 # --- a repo may sit inside a hidden share, but not inside a hidden secret dir ------
 mkdir -p "$T/shares"; make_repo "$T/shares/repo"; mkdir "$T/shares/sibling"; echo SIB >"$T/shares/sibling/f"
-yq ".hide += [\"$T/shares\"]" "$REPO_ROOT/.config/pi-sandbox/policy.yaml" >"$T/share.yaml"
+yq ".hide += [\"$T/shares\"] | .share_roots += [\"$T/shares\"]" "$REPO_ROOT/.config/pi-sandbox/policy.yaml" >"$T/share.yaml"
 PI_SANDBOX_POLICY="$T/share.yaml" sandboxed "$T/shares/repo" "echo x > in-share && git add in-share && git commit -qm in-share && echo COMMITTED; cat '$T/shares/sibling/f'; echo DONE"
 check "hidden share: repo works" has COMMITTED
 check "hidden share: probe ran" has DONE
@@ -53,6 +53,13 @@ mkdir -p "$HOME/.ssh"; make_repo "$HOME/.ssh/repo"
 sandboxed "$HOME/.ssh/repo" "echo SHOULD_NOT_RUN"
 check "repo inside ~/.ssh: still refused" test $RC -ne 0
 check "repo inside ~/.ssh: probe never ran" lacks SHOULD_NOT_RUN
+
+# a hidden path outside HOME that is not a declared share root (gpg dir, tmux socket dir) is refused
+mkdir -p "$T/notshare"; make_repo "$T/notshare/repo"
+yq ".hide += [\"$T/notshare\"]" "$REPO_ROOT/.config/pi-sandbox/policy.yaml" >"$T/notshare.yaml"
+PI_SANDBOX_POLICY="$T/notshare.yaml" sandboxed "$T/notshare/repo" "echo SHOULD_NOT_RUN"
+check "repo inside hidden non-share path: refused" test $RC -ne 0
+check "repo inside hidden non-share path: probe never ran" lacks SHOULD_NOT_RUN
 
 # --- post-session signature gates: edge cases --------------------------------------
 unsigned() { git -C "$1" -c commit.gpgsign=false commit -q --allow-empty -m "$2"; }
