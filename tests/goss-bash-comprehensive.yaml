@@ -34,10 +34,10 @@ command:
     timeout: 20000
     
   # === SSH CONTEXT ===
-  # SSH contexts deliberately continue into the interactive section even when
-  # non-interactive (7580f8a: they may become interactive), so reload exists.
+  # Non-interactive SSH (ssh host cmd, scp, editor remotes) gets the universal
+  # section only, like any other non-interactive shell.
   "SSH_CLIENT=test bash -c 'source ~/.bashrc && type reload 2>/dev/null'":
-    exit-status: 0
+    exit-status: 1
     timeout: 20000
     
   # === NON-INTERACTIVE SHOULD NOT HAVE RELOAD ===

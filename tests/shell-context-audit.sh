@@ -147,9 +147,9 @@ run_test "PATH set correctly in login shell" "
 echo -e "\n${YELLOW}SSH Context Tests${NC}"
 echo "-----------------"
 
-# Test SSH non-interactive (should load interactive features due to SSH context)
-run_test "SSH non-interactive loads interactive features" "
-    SSH_CLIENT='test' bash -c 'source ~/.config/dotfiles/.config/bash/bashrc && type reload >/dev/null'
+# Test SSH non-interactive (universal section only)
+run_test "SSH non-interactive skips interactive features" "
+    ! SSH_CLIENT='test' bash -c 'source ~/.config/dotfiles/.config/bash/bashrc && type reload >/dev/null 2>&1'
 "
 
 run_test "SSH context has aliases" "

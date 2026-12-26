@@ -84,11 +84,25 @@ command:
     
   # === SSH CONTEXT TESTS ===
 
-  # SSH contexts deliberately continue into the interactive section even when
-  # non-interactive (7580f8a: they may become interactive), so reload exists.
+  # Non-interactive SSH (ssh host cmd, scp, editor remotes) gets the universal
+  # section only, like any other non-interactive shell.
   "SSH_CLIENT='test' bash -c 'source ~/.bashrc && type reload 2>/dev/null'":
-    exit-status: 0
+    exit-status: 1
     timeout: 20000
+
+  # ...but still gets the exports that remote commands rely on
+  "env -u GOPATH -u QLTY_INSTALL SSH_CLIENT='test' bash -c 'source ~/.bashrc && test -n \"$GOPATH\" && test -n \"$QLTY_INSTALL\"'":
+    exit-status: 0
+    timeout: 3000
+
+  "env -u SSH_AUTH_SOCK SSH_CLIENT='test' bash -c 'source ~/.bashrc; s=${XDG_RUNTIME_DIR:-/run/user/$UID}/gnupg/S.gpg-agent.ssh; test ! -S $s || test $SSH_AUTH_SOCK = $s'":
+    exit-status: 0
+    timeout: 3000
+
+  # Startup must not write to stdout: it corrupts protocols run over ssh (Zed, scp)
+  "test -z \"$(SSH_CLIENT='test' bash -c 'source ~/.bashrc' 2>/dev/null)\"":
+    exit-status: 0
+    timeout: 3000
 
   # === AGENT STATUS DISPLAY ===
 

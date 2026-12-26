@@ -75,8 +75,10 @@ done
 # =============================================================================
 
 # Simple, bulletproof check - exit early if not interactive
-# Allow SSH contexts to continue (they may become interactive)
-[[ $- != *i* ]] && [[ -z "$SSH_CLIENT" ]] && [[ -z "$SSH_TTY" ]] && return
+# This includes `ssh host cmd`, scp, rsync and editor remotes (e.g. Zed);
+# SSH logins are already interactive ($- contains i) by the time we get here.
+# Exports those commands need belong in lib/, which must never write to stdout.
+[[ $- != *i* ]] && return
 
 # Everything below runs ONLY in interactive shells
 # No more INTERACTIVE_MODE checks needed!

@@ -2,6 +2,10 @@
 
 # set_cursor_colour
 
+# Only emit escape codes to a terminal; stray stdout corrupts protocols
+# that run over ssh (Zed remote server, scp, rsync)
+[[ -t 1 ]] || return 0
+
 # tmux
 if [[ ${TMUX-} ]]; then
   # cursor shape is a short underscore
