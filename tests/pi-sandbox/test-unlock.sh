@@ -58,4 +58,20 @@ on_tty "echo RAN"
 check "cancelled prompt: pi still starts" has RAN
 check "cancelled prompt: says what follows" has "signing key is still locked"
 check "cancelled prompt: asked once" test "$(prompts)" = 1
+
+# ssh keys held by gpg-agent have a passphrase and a cache of their own
+rm -f "$SHORT/cancel"
+SSH_AUTH_SOCK="$(gpgconf --list-dirs agent-ssh-socket)"; export SSH_AUTH_SOCK
+ssh-keygen -q -t ed25519 -N '' -C sshkey -f "$SHORT/sshkey"
+ssh-add -q "$SHORT/sshkey" 2>/dev/null; cp "$SHORT/sshkey.pub" "$T/sshkey.pub"
+relock
+USE="echo \"before=\$(wc -l <'$T/count')\"; ssh-add -T '$T/sshkey.pub' && echo SSH_SIGNED"
+on_tty "$USE"
+check "ssh key: pi asks for both passphrases before the session starts" has before=2
+check "ssh key: usable inside" has SSH_SIGNED
+check "ssh key: no further prompt" test "$(prompts)" = 2
+relock; touch "$SHORT/cancel"
+on_tty "echo RAN"
+check "ssh key: cancelled prompt: pi still starts" has RAN
+check "ssh key: cancelled prompt: says what follows" has "ssh key sshkey is still locked"
 finish

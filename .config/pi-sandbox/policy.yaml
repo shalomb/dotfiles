@@ -37,6 +37,20 @@ stub_files:
 signing:
   required: true
 
+# Host agents that pi may use although their paths are hidden below.
+#   ssh:  ssh-agent keys, ~/.ssh/config, known_hosts and *.pub (never private key files).
+#         Which hosts it reaches is set in network.hosts.
+#   tmux: your real tmux servers. WARNING: a pane is a shell outside the sandbox, so this lets
+#         the agent bypass every other rule here, signing included (ADR-018).
+agents:
+  ssh: true
+  tmux: true
+
+# Readable although hidden below, never writable (links are followed).
+read:
+  - ~/.pi/agent/skills   # a link into /media
+  - $PI_CODING_AGENT_DIR/skills
+
 # Unreadable inside the sandbox (globs allowed; missing paths are ignored).
 # This is a denylist: add every new credential location here.
 # Hidden host shares that may contain the chosen repo (it is bound after the share
@@ -160,7 +174,8 @@ env:
   - GIT_CONFIG_NOSYSTEM
 
 # mode: deny (no network) | allowlist (HTTP/HTTPS via filtering proxy only).
-# hosts: "name" allows ports 80 and 443, "name:port" that port only.
+# hosts: "name" allows ports 80 and 443, "name:port" that port only, "*:port" that port on any
+#   host, including IP addresses and private networks.
 # allow_private: names allowed to resolve to loopback/private addresses.
 network:
   mode: allowlist
@@ -169,6 +184,7 @@ network:
     - platform.claude.com
     - console.anthropic.com
     - api.github.com
+    - "*:22"       # ssh to any host, with the keys in ssh-agent
     - github.com   # git fetch and push over HTTPS, with the gh login
     - api.githubcopilot.com
     - api.individual.githubcopilot.com
