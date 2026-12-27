@@ -82,5 +82,6 @@ printf 'network:\n  mode: deny\n' >"$T/deny.yaml"
 PI_SANDBOX_POLICY="$T/deny.yaml" sandboxed "$T/repo" "echo \"d=\$($direct http://127.0.0.1:$A/ 2>&1)\"; env | grep -i _proxy; echo DONE"
 check "deny mode: probe ran" has DONE
 denied d "deny mode"
+check "shipped policy allows git over HTTPS to GitHub" test "$(yq '.network.hosts | contains(["github.com"])' "$REPO_ROOT/.config/pi-sandbox/policy.yaml")" = true
 check "deny mode: no proxy env" lacks '[Pp][Rr][Oo][Xx][Yy]='
 finish
