@@ -60,7 +60,7 @@ command:
   # === HISTORY CONFIGURATION ===
 
   # HISTFILE should be in XDG_STATE_HOME
-  "bash -i -c 'echo $HISTFILE'":
+  "setsid -w bash -i -c 'echo $HISTFILE' </dev/null":
     exit-status: 0
     stdout:
       - "/.local/state/bash/history"

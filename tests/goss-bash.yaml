@@ -38,7 +38,7 @@ command:
     exit-status: 0
     
   # Interactive functions (only in interactive shells)
-  "bash -i -c 'source ~/.bashrc && type reload'":
+  "setsid -w bash -i -c 'source ~/.bashrc && type reload' </dev/null":
     exit-status: 0
     
   # Essential commands availability
@@ -52,7 +52,7 @@ command:
     exit-status: 0
     
   # Alias loading in interactive shells
-  "bash -i -c 'source ~/.bashrc && alias | wc -l'":
+  "setsid -w bash -i -c 'source ~/.bashrc && alias | wc -l' </dev/null":
     exit-status: 0
     stdout:
       - "/^[5-9][0-9]|[1-9][0-9][0-9]+$/"  # At least 50 aliases
@@ -66,7 +66,7 @@ command:
     exit-status: 0
     
   # Dotfiles functionality
-  "bash -i -c 'source ~/.bashrc && dotfiles --help'":
+  "setsid -w bash -i -c 'source ~/.bashrc && dotfiles --help' </dev/null":
     exit-status: 0
     stdout:
       - "dotfiles - Lazy-loading dotfiles management"

@@ -24,12 +24,12 @@ command:
     timeout: 15000
     
   # === INTERACTIVE FUNCTIONS ===
-  "bash -i -c 'source ~/.bashrc && type reload'":
+  "setsid -w bash -i -c 'source ~/.bashrc && type reload' </dev/null":
     exit-status: 0
     timeout: 20000  # 20 seconds for interactive
     
   # === ALIAS LOADING ===
-  "bash -i -c 'source ~/.bashrc && test $(alias | wc -l) -gt 50'":
+  "setsid -w bash -i -c 'source ~/.bashrc && test $(alias | wc -l) -gt 50' </dev/null":
     exit-status: 0
     timeout: 20000
     
