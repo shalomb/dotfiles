@@ -86,8 +86,31 @@ _pi_refs_snapshot() {
   return 0
 }
 
+# _pi_published_tips: prints the branch tips that the configured remotes report themselves and
+# that exist locally. refs/remotes/* is not used: the agent can forge it. When a remote has moved
+# past what is here, its branches are fetched (objects only, no ref changes) so that older pulled
+# commits are recognised. An unreachable remote adds nothing: its commits stay suspect.
+_pi_published_tips() {
+  local remote refs shas
+  while read -r remote; do
+    [[ -n "$remote" ]] || continue
+    refs="$(GIT_TERMINAL_PROMPT=0 timeout 20 git ls-remote --heads "$remote" 2>/dev/null </dev/null)" || {
+      echo "pi sandbox: could not ask remote $remote which commits it has: pulled commits may count as made in this session" >&2
+      continue
+    }
+    shas="$(awk '{print $1}' <<<"$refs")"
+    [[ -n "$shas" ]] || continue
+    if git cat-file --batch-check <<<"$shas" | grep -q ' missing$'; then
+      GIT_TERMINAL_PROMPT=0 timeout 60 git fetch -q --no-tags --no-write-fetch-head --no-auto-maintenance \
+        --recurse-submodules=no --refmap= --stdin "$remote" >/dev/null 2>&1 < <(awk '{print $2}' <<<"$refs") ||
+        echo "pi sandbox: could not fetch from $remote: pulled commits may count as made in this session" >&2
+    fi
+    git cat-file --batch-check <<<"$shas" | awk '$2 == "commit" {print $1}'
+  done < <(git remote 2>/dev/null)
+}
+
 # _pi_new_commits <commit-before> [head]: prints "<sha> <%G?>" for every commit made since the
-# session start: on HEAD, and (with a snapshot, unless "head" is given) on any branch or tag. Returns 1 when
+# session start and not already on a remote (only asked when a signature is not valid): on HEAD, and (with a snapshot, unless "head" is given) on any branch or tag. Returns 1 when
 # git cannot answer, so a broken range is never mistaken for "nothing new".
 _pi_new_commits() {
   local before="${1:-}" only_head="${2:-}" out sha
@@ -101,6 +124,10 @@ _pi_new_commits() {
   fi
   ((${#args[@]})) || return 0
   out="$(git log --reverse --topo-order --format='%H %G?' "${args[@]}" ${known[@]:+--not "${known[@]}"} 2>/dev/null)" || return 1
+  if grep -q ' [^GU]$' <<<"$out"; then
+    while read -r sha; do [[ -n "$sha" ]] && known+=("$sha"); done < <(_pi_published_tips)
+    out="$(git log --reverse --topo-order --format='%H %G?' "${args[@]}" ${known[@]:+--not "${known[@]}"} 2>/dev/null)" || return 1
+  fi
   [[ -z "$out" ]] || printf '%s\n' "$out"
 }
 
