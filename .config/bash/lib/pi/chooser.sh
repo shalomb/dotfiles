@@ -19,18 +19,19 @@ _pi_should_choose() {
   ! _pi_in_linked_worktree
 }
 
-# Newest session timestamp for a path (file scan fallback); 0 if none
+# Epoch seconds of the newest session for a path (file scan fallback); 0 if none.
+# pi names the files <UTC ISO time, : and . as ->_<id>.jsonl, so they sort by age.
 _pi_newest_session() {
-  local p="${1#/}" dir f ts newest=0 enc
+  local p="${1#/}" dir f newest="" enc
   enc="--${p//\//-}--"
   dir="$2/sessions/$enc"
   [[ -d "$dir" ]] || { echo 0; return; }
   for f in "$dir"/*.jsonl; do
-    [[ -f "$f" ]] || continue
-    ts="${f##*/}"; ts="${ts%%_*}"
-    [[ "$ts" =~ ^[0-9]+$ ]] && ((ts > newest)) && newest="$ts"
+    [[ "${f##*/}" =~ ^([0-9]{4}-[0-9]{2}-[0-9]{2})T([0-9]{2})-([0-9]{2})-([0-9]{2})-[0-9]+Z_ ]] || continue
+    newest="${BASH_REMATCH[1]} ${BASH_REMATCH[2]}:${BASH_REMATCH[3]}:${BASH_REMATCH[4]} UTC"
   done
-  echo "$newest"
+  [[ -n "$newest" ]] || { echo 0; return; }
+  date -d "$newest" +%s
 }
 
 _pi_age_str() {
@@ -65,14 +66,20 @@ _pi_choose() {
   profile_dir="$(_pi_profile_dir "$profile")" || return 1
   here="$(pwd -P)"
 
-  local registry=0 json cwd id st
-  if command -v pi-find >/dev/null && command -v jq >/dev/null &&
-    json="$(pi-find --json --limit 500 2>/dev/null)"; then
-    registry=1
+  local registry=0 json tsv cwd id st
+  # Through a file: pi-find loses the end of large output when stdout is a pipe.
+  if command -v pi-find >/dev/null && command -v jq >/dev/null && json="$(mktemp)"; then
+    if pi-find --json --limit 500 >"$json" 2>/dev/null &&
+      tsv="$(jq -r '.[] | [.cwd, .id, .status] | @tsv' "$json" 2>/dev/null)"; then
+      registry=1
+    fi
+    rm -f "$json"
+  fi
+  if ((registry)); then
     while IFS=$'\t' read -r cwd id st; do # newest-first: first per cwd wins
       [[ -n "$cwd" && -n "$id" && -z "${uuid[$cwd]:-}" ]] || continue
       uuid[$cwd]="$id"; status[$cwd]="$st"
-    done < <(jq -r '.[] | [.cwd, .id, .status] | @tsv' <<<"$json" 2>/dev/null)
+    done <<<"$tsv"
   fi
 
   rows=("here" "+ new worktree")
@@ -82,7 +89,7 @@ _pi_choose() {
     if ((registry)); then
       label="${br:-HEAD}${status[$wt]:+ [${status[$wt]}]}"
       rows+=("$label"$'\t'"$wt")
-      [[ -n "${uuid[$wt]:-}" ]] && rows+=("  /resume ${uuid[$wt]}"$'\t'"/resume"$'\t'"${uuid[$wt]}")
+      [[ -n "${uuid[$wt]:-}" ]] && rows+=("  /resume ${uuid[$wt]}"$'\t'"/resume"$'\t'"${uuid[$wt]}"$'\t'"$wt")
     else
       newest="$(_pi_newest_session "$wt" "$profile_dir")"
       rows+=("${br:-HEAD}  ($(_pi_age_str "$newest"))"$'\t'"$wt")
@@ -98,7 +105,9 @@ _pi_choose() {
   *)
     target="${choice#*$'\t'}"
     if [[ "$target" == /resume$'\t'* ]]; then
-      _PI_PLAN_ARGS=(--resume "${target#/resume$'\t'}")
+      # In its own worktree: from another directory pi would offer to fork the session.
+      IFS=$'\t' read -r _ id _PI_PLAN_CWD <<<"$target"
+      _PI_PLAN_ARGS=(--session "$id")
     else
       _PI_PLAN_CWD="$target"
       if ((registry)) || [[ "$(_pi_newest_session "$target" "$profile_dir")" -gt 0 ]]; then

@@ -10,6 +10,11 @@ setup() {
   echo ".worktrees" >>"$HOME/play/repo/.git/info/exclude"
 }
 
+# pi names session files after the UTC ISO time with : and . replaced by -
+session_stamp() { date -u -d "$1" +%Y-%m-%dT%H-%M-%S-123Z; }
+# pi-find not usable: the chooser falls back to scanning session files
+no_registry() { printf '#!/bin/bash\nexit 1\n' >"$BATS_TEST_TMPDIR/bin/pi-find"; chmod +x "$BATS_TEST_TMPDIR/bin/pi-find"; }
+
 @test "work dir launches with the work profile" {
   cd "$HOME/oneTakeda/p"
   pi --foo
@@ -60,9 +65,17 @@ setup() {
   # pi names a session dir after the cwd: leading / dropped, / => -, wrapped in --
   local wt="$HOME/play/repo/.worktrees/feat-a" sdir
   sdir="$PI_PROFILE_DIR/personal/sessions/--$(printf %s "${wt#/}" | tr / -)--"
-  mkdir -p "$sdir"; : >"$sdir/1700000000000_x.jsonl"
+  mkdir -p "$sdir"; : >"$sdir/$(session_stamp '5 days ago')_a.jsonl"; : >"$sdir/$(session_stamp '3 hours ago')_b.jsonl"
+  no_registry
   cd "$HOME/play/repo"; PI_FORCE_TTY=1 FZF_PICK_ROW=3 pi
   grep -q "feat-a|.*|--continue" "$PI_LOG"
+  grep -qF "feat/a  (3h)" "$BATS_TEST_TMPDIR/fzf.in"
+}
+@test "chooser: worktree without sessions is new and starts plain" {
+  no_registry
+  cd "$HOME/play/repo"; PI_FORCE_TTY=1 FZF_PICK_ROW=3 pi
+  grep -qF "feat/a  (new)" "$BATS_TEST_TMPDIR/fzf.in"
+  grep -q "feat-a|$PI_PROFILE_DIR/personal|$" "$PI_LOG"
 }
 @test "chooser: new worktree => created and named" {
   cd "$HOME/play/repo"; PI_FORCE_TTY=1 FZF_PICK_ROW=2 PI_NEW_BRANCH=chore/g pi
@@ -73,15 +86,32 @@ setup() {
   cd "$HOME/play/repo"; PI_FORCE_TTY=1 FZF_PICK_ROW=1 pi
   grep -q "repo|$PI_PROFILE_DIR/personal|$" "$PI_LOG"
 }
-@test "chooser: registry offers /resume and uses --resume" {
+@test "chooser: registry offers /resume and opens that session in its worktree" {
   cat >"$BATS_TEST_TMPDIR/bin/pi-find" <<STUB
 #!/bin/bash
 echo '[{"id":"u-1","cwd":"$HOME/play/repo/.worktrees/feat-a","status":"lost"}]'
 STUB
   chmod +x "$BATS_TEST_TMPDIR/bin/pi-find"
   cd "$HOME/play/repo"; PI_FORCE_TTY=1 FZF_PICK_ROW=4 pi
-  grep -q "|--resume u-1" "$PI_LOG"
+  # --resume takes no value; from another directory --session would offer to fork
+  grep -q "/feat-a|.*|--session u-1$" "$PI_LOG"
   grep -q "feat/a \[lost\]" "$BATS_TEST_TMPDIR/fzf.in"
+}
+@test "chooser: registry output that is cut short on a pipe is still read" {
+  # the real pi-find loses the end of large output when stdout is a pipe
+  cat >"$BATS_TEST_TMPDIR/bin/pi-find" <<STUB
+#!/bin/bash
+[[ -p /dev/stdout ]] && { printf '[{"id":"u-1","cw'; exit 0; }
+echo '[{"id":"u-1","cwd":"$HOME/play/repo/.worktrees/feat-a","status":"lost"}]'
+STUB
+  chmod +x "$BATS_TEST_TMPDIR/bin/pi-find"
+  cd "$HOME/play/repo"; PI_FORCE_TTY=1 FZF_PICK_ROW=1 pi
+  grep -q "feat/a \[lost\]" "$BATS_TEST_TMPDIR/fzf.in"
+}
+@test "chooser: unreadable registry output falls back to session files" {
+  printf '#!/bin/bash\necho "[{"\n' >"$BATS_TEST_TMPDIR/bin/pi-find"; chmod +x "$BATS_TEST_TMPDIR/bin/pi-find"
+  cd "$HOME/play/repo"; PI_FORCE_TTY=1 FZF_PICK_ROW=1 pi
+  grep -qF "feat/a  (new)" "$BATS_TEST_TMPDIR/fzf.in"
 }
 @test "pi-profile and friends are retired" {
   ! type pi-profile pi-work pi-personal 2>/dev/null
