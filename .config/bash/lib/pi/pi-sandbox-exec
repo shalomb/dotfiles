@@ -297,6 +297,31 @@ def signing_required(policy):
     return signing.get("required", True) is not False
 
 
+def unlock_signing_key(gpg, git, sandbox_home, extra):
+    """Sign once through the restricted socket, so that a passphrase prompt comes now and here.
+
+    gpg-agent caches passphrases for that socket apart from the host's, and a request from inside
+    the sandbox names no terminal: the prompt would open mid-session in whichever shell registered
+    last. Never fatal, and skipped without a terminal to ask on.
+    """
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return
+    key = subprocess.run([git, "config", "--get", "user.signingkey"], capture_output=True, text=True, env=git_env()).stdout.strip()
+    host_env = dict(os.environ, GPG_TTY=os.ttyname(0))
+    subprocess.run(["gpg-connect-agent", "updatestartuptty", "/bye"], capture_output=True, env=host_env)
+    # Same view as the sandbox: /run hidden, so that gpg finds the socket in its home.
+    probe = [shutil.which("bwrap"), "--dev-bind", "/", "/", "--tmpfs", "/run", "--bind", sandbox_home, sandbox_home,
+             "--bind", extra, os.path.join(sandbox_home, "S.gpg-agent"),
+             gpg, "-q", "--batch", *(["--local-user", key] if key else []), "--detach-sign", "--output", "/dev/null", "--yes"]
+    try:
+        done = subprocess.run(probe, input=b"pi", capture_output=True, env=dict(host_env, GNUPGHOME=sandbox_home)).returncode == 0
+    except KeyboardInterrupt:
+        done = False
+    if not done:
+        print("pi sandbox: the signing key is still locked; commits in this session will ask for the passphrase, "
+              "possibly in another terminal", file=sys.stderr)
+
+
 def signing_setup(host_dir, env):
     """Bridge for mandatory signing: only the agent's restricted socket, public keys, a git wrapper."""
     gpg, gpgconf, git = (shutil.which(t) for t in ("gpg", "gpgconf", "git"))
@@ -321,6 +346,7 @@ def signing_setup(host_dir, env):
     for name in ("gpg.conf", "common.conf"):
         with open(os.path.join(sandbox_home, name), "w") as handle:
             handle.write("no-autostart\n")
+    unlock_signing_key(gpg, git, sandbox_home, extra)
     wrapper_dir = os.path.join(host_dir, "bin")
     os.makedirs(wrapper_dir)
     wrapper = os.path.join(wrapper_dir, "git")
