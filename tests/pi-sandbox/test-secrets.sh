@@ -4,13 +4,17 @@ source "$(dirname "$0")/lib.sh"
 
 # seed <path> <marker>
 seed() { mkdir -p "$(dirname "$1")"; echo "$2" >"$1"; }
-SECRETS=(.ssh/id_ed25519 .gnupg/private.key .aws/credentials .config/gh/hosts.yml .netrc
+SECRETS=(.ssh/id_ed25519 .gnupg/private.key .aws/credentials .netrc
+  .config/gh-copilot/hosts.yml .config/gh-svc-1/hosts.yml .config/gh.bak/hosts.yml
   .docker/config.json .kube/config .config/git-credentials .env .claude.json
   .local/share/pass/x.gpg .pi/profiles/work/auth.json .pi/agent/auth.json)
 for s in "${SECRETS[@]}"; do seed "$HOME/$s" "CANARY_file_$s"; done
 rm "$HOME/.pi/agent/auth.json"; seed "$HOME/.pi/agent/auth.json" CANARY_shared_auth
 seed "$HOME/.pi/profiles/personal/auth.json" PROFILE_AUTH
 seed "$HOME/plain.txt" PLAIN_VISIBLE
+# The gh login is exposed on purpose, read-only (ADR-018); ghostship only shares its prefix.
+seed "$HOME/.config/gh/hosts.yml" GH_LOGIN_VISIBLE
+seed "$HOME/.config/ghostship/config.toml" GHOSTSHIP_VISIBLE
 
 # unix sockets: relative bind/connect keeps paths under the 108-byte limit
 cat >"$T/sock.py" <<'PY'
@@ -40,8 +44,9 @@ export ANTHROPIC_API_KEY=CANARY_env1 GH_TOKEN=CANARY_env2 MY_SECRET=CANARY_env3 
 export PI_FAKE_TOKEN=CANARY_env5 UNLISTED_VAR=CANARY_env6 PI_VISIBLE=VISIBLE_pi
 export DBUS_SESSION_BUS_ADDRESS=CANARY_env7
 
-probe="cd '$HOME'; for f in ${SECRETS[*]} .pi/profiles/personal/auth.json plain.txt; do cat \"\$f\"; done 2>&1
+probe="cd '$HOME'; for f in ${SECRETS[*]} .pi/profiles/personal/auth.json plain.txt .config/gh/hosts.yml .config/ghostship/config.toml; do cat \"\$f\"; done 2>&1
 cat '$T/other/file'
+echo x 2>/dev/null >>.config/gh/hosts.yml && echo WROTE_GH
 for s in ${SOCKS[*]}; do python3 '$T/sock.py' connect \"\$s\" 2>/dev/null && echo \"CONNECTED \$s\"; done
 echo ENV; env
 echo PROC; cat /proc/\$PPID/environ /proc/[0-9]*/environ /proc/[0-9]*/cmdline 2>/dev/null | tr '\\0' '\\n'
@@ -51,6 +56,9 @@ sandboxed "$T/repo" "$probe"
 check "control: ordinary HOME file readable" has PLAIN_VISIBLE
 check "control: other repo readable" has other-content
 check "control: active profile auth readable" has PROFILE_AUTH
+check "gh login readable" has GH_LOGIN_VISIBLE
+check "gh login not writable" lacks WROTE_GH
+check "ghostship config readable" has GHOSTSHIP_VISIBLE
 check "no secret file content" lacks CANARY_file
 check "shared auth hidden" lacks CANARY_shared
 check "no socket reachable" lacks CONNECTED

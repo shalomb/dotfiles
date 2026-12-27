@@ -69,7 +69,8 @@ hide:
   - ~/.kube
   - ~/.docker
   - ~/.config/containers/auth.json
-  - ~/.config/gh*
+  # ~/.config/gh itself is NOT hidden: the agent may use the gh login (read-only, ADR-018).
+  - ~/.config/gh[-._]*   # gh-copilot, gh-svc-* and the like, but not ghostship
   - ~/.config/github-copilot
   - ~/.config/copilot
   - ~/.config/.copilot
