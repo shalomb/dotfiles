@@ -110,6 +110,8 @@ include = [
     # shared agent instructions and per-profile policy are .md but must reach home
     ".pi/agent/AGENTS.md",
     ".pi/profiles/*/POLICY.md",
+    # shell library sourced by bashrc and pi(); "lib" above means source code
+    ".config/bash/lib/*",
 ]
 
 # Directories to exclude completely
