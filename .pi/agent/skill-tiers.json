@@ -42,8 +42,8 @@
       "uv"
     ],
     ".harness": [
-      "harness-idp",
-      "harness-pipeline"
+      "harness-managing-idp-workflows",
+      "harness-running-pipelines"
     ],
     "GLOSSARY.md": [
       "domain-modeling"
