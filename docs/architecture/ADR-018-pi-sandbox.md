@@ -75,6 +75,8 @@ Outside a git repository pi still starts, with no repo writable.
 
 `make test-pi-sandbox` drives the real `pi()` with a stub `pi` running probes inside the sandbox. Every denial has a succeeding control; missing tools fail the run.
 
+`make test-pi-sandbox-live` checks what those tests replace with throwaway stand-ins: from inside the deployed sandbox it logs in to GitHub and one ssh host (`LIVE_SSH_HOST`, default `mac`), signs with gpg and lists the panes of the real tmux server. It needs the network and unlocked keys (run it in a terminal to be asked for a passphrase), so `make test` does not include it.
+
 ## Consequences
 
 ### Positive Outcomes (+ Gains)
