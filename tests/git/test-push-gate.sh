@@ -69,6 +69,13 @@ configured="$(git config --file "$REPO_ROOT/.config/git/config" --type=path core
 check "tracked config sets core.hooksPath" test -n "$configured"
 check "it points at the shipped hooks dir" test "$configured" = "$HOME/.config/git/global-hooks"
 check "pre-push dispatcher is there and executable" test -x "$configured/pre-push"
+# Machine-specific settings live in an untracked config.local, so an export cannot drop them.
+cp "$REPO_ROOT/.config/git/config" "$HOME/.config/git/config"
+deployed() { env -u GIT_CONFIG_GLOBAL git config --global --includes "$@"; }
+check "config works without config.local" test "$(deployed --get user.name)" = "Shalom Bhooshi"
+printf '[gpg]\n\tprogram = /local/gpg\n' >"$HOME/.config/git/config.local"
+check "config.local is read" test "$(deployed --get gpg.program)" = /local/gpg
+
 # The dotfiles repo sets its own hooks dir; its pre-push applies the same gate.
 printf '[core]\n\thooksPath = %s\n' "$REPO_ROOT/.config/git/hooks" >"$T/gitconfig"
 # fixture commits: this repo's pre-commit expects the dotfiles checkout, so use an empty hooks dir
