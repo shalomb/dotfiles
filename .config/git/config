@@ -204,4 +204,9 @@
   vimdiff = difftool -y -t vimdiff
   wow     = log --graph --decorate --pretty=oneline --abbrev-commit --name-status
 
+; Settings of this machine only (credential helpers, gpg.program). Untracked; git
+; ignores a missing file. Keep it last, so that it wins over the settings above.
+[include]
+  path = ~/.config/git/config.local
+
 # vi:filetype=gitconfig ts=2 sw=2 et
