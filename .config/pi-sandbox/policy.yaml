@@ -9,6 +9,10 @@ write:
   - $PI_CODING_AGENT_DIR/cache
   - $PI_CODING_AGENT_DIR/tmp
   - ~/.cache/pi-diag   # pi's own diagnostics; the proxy log is NOT here (host-only ~/.cache/pi-sandbox)
+  # agent-skills state: /goal and the todo backlog (todos/<repo>/locks), scratch notes, handoffs,
+  # briefs, /doc library. Without it /goal fails with ENOENT on mkdir. Note: the nginx docs viewer
+  # serves docs/ from here, so the agent can publish pages there (what doc_publish does anyway).
+  - ~/.cache/agent-skills
   # session-registry extension (sqlite db plus its WAL files)
   - $XDG_STATE_HOME/pi-registry
 
