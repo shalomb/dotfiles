@@ -13,7 +13,9 @@ import glob
 import ipaddress
 import json
 import os
+import pwd
 import re
+import shlex
 import shutil
 import signal
 import socket
@@ -30,6 +32,35 @@ PROXY_PORT = 3128
 PROXY_SOCKET = "/tmp/.pi-proxy.sock"
 SANDBOX_GNUPG = "/tmp/.pi-gnupg"
 SANDBOX_BIN = "/tmp/.pi-bin"
+SANDBOX_TMUX_BIN = "/tmp/.pi-tmux-bin"
+SANDBOX_SSH_AGENT = "/tmp/.pi-ssh-agent.sock"
+# Multiplexing sockets cannot be created in the read-only ~/.ssh, and ssh would exit.
+SSH_CONFIG_TOP = """Host *
+    ControlMaster no
+    ControlPath none
+"""
+# System-wide file, so ~/.ssh/config wins. ssh takes new host keys into the first known_hosts file.
+SSH_CONFIG_SYSTEM = f"""Host *
+    ProxyCommand socat - PROXY:127.0.0.1:%h:%p,proxyport={PROXY_PORT}
+    UserKnownHostsFile /tmp/.pi-known_hosts ~/.ssh/known_hosts
+    HashKnownHosts yes
+"""
+# The sandbox has its own pid namespace, so a pane's processes are invisible and every pane would
+# look idle: tmux-exec then sends C-c to it. Ask the tmux server, which runs on the host.
+PGREP_WRAPPER = r"""#!/bin/bash
+if [[ $# -eq 2 && "$1" == -P && "$2" =~ ^[0-9]+$ ]]; then
+  for sock in @SOCKETS@/*; do
+    [[ -S "$sock" ]] || continue
+    if tmux -S "$sock" list-panes -a -F '#{pane_pid}' 2>/dev/null | grep -qx "$2"; then
+      out="$(tmux -S "$sock" run-shell "pgrep -P $2; true")"
+      [[ -n "$out" ]] || exit 1
+      printf '%s\n' "$out"
+      exit 0
+    fi
+  done
+fi
+exec @PGREP@ "$@"
+"""
 # Runs the real git with signing forced; refuses the ways to turn it off.
 GIT_WRAPPER = r"""#!/bin/bash
 # pi sandbox: every commit and tag is signed (ADR-018). Advisory layer: the host
@@ -104,10 +135,13 @@ def load_policy():
         net = policy["network"]
         if net["mode"] not in ("deny", "allowlist"):
             raise ValueError("network.mode must be deny or allowlist")
-        lists = [policy.get(k) or [] for k in ("write", "ephemeral", "hide", "env")]
+        lists = [policy.get(k) or [] for k in ("write", "read", "ephemeral", "hide", "env")]
         lists += [net.get("hosts") or [], net.get("allow_private") or []]
         if not all(isinstance(v, list) and all(isinstance(i, str) for i in v) for v in lists):
-            raise ValueError("write, ephemeral, hide, env, hosts and allow_private must be lists of strings")
+            raise ValueError("write, read, ephemeral, hide, env, hosts and allow_private must be lists of strings")
+        agents = policy.get("agents") or {}
+        if not isinstance(agents, dict) or not all(isinstance(v, bool) for v in agents.values()) or set(agents) - {"ssh", "tmux"}:
+            raise ValueError("agents may only set ssh and tmux, to true or false")
         signing = policy.get("signing") or {}
         if not isinstance(signing, dict) or not isinstance(signing.get("required", True), bool):
             raise ValueError("signing.required must be true or false")
@@ -255,6 +289,12 @@ def filesystem_args(policy):
         if any(under(dest, l) for l in late):
             args += [flag, src, dest]
 
+    for path in filter(None, map(expand, policy.get("read") or [])):
+        path = os.path.realpath(path)
+        # Already writable when it belongs to the chosen repo: keep it so.
+        if os.path.exists(path) and not any(under(path, w) for w in writable + late):
+            args += ["--ro-bind", path, path]
+
     auth = expand(policy.get("auth_file") or "")
     if auth and os.path.isfile(auth):
         args += ["--bind", os.path.realpath(auth), os.path.realpath(auth)]
@@ -365,6 +405,95 @@ def signing_setup(host_dir, env):
     ]
 
 
+def is_socket(path):
+    return bool(path) and os.path.exists(path) and stat.S_ISSOCK(os.stat(path).st_mode)
+
+
+def unlock_ssh_keys(agent):
+    """Use each ssh key once, so that its passphrase prompt comes at launch (see unlock_signing_key)."""
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        return
+    env = dict(os.environ, SSH_AUTH_SOCK=agent, GPG_TTY=os.ttyname(0))
+    subprocess.run(["gpg-connect-agent", "updatestartuptty", "/bye"], capture_output=True, env=env)
+    keys = subprocess.run(["ssh-add", "-L"], capture_output=True, text=True, env=env)
+    for key in keys.stdout.splitlines() if keys.returncode == 0 else []:
+        with tempfile.NamedTemporaryFile("w", suffix=".pub") as public:
+            public.write(key + "\n")
+            public.flush()
+            try:
+                done = subprocess.run(["ssh-add", "-T", public.name], capture_output=True, env=env).returncode == 0
+            except KeyboardInterrupt:
+                done = False
+        if not done:
+            print(f"pi sandbox: ssh key {key.split()[-1]} is still locked; ssh in this session may fail", file=sys.stderr)
+
+
+def ssh_args(host_dir, env):
+    """ssh through the user's ssh-agent and the proxy; private key files stay hidden."""
+    # ssh finds its files through the password database, not $HOME.
+    home = os.path.join(pwd.getpwuid(os.getuid()).pw_dir, ".ssh")
+    user, system = os.path.join(host_dir, "ssh_config"), os.path.join(host_dir, "ssh_config_system")
+    own = ""
+    if os.path.isfile(os.path.join(home, "config")):
+        with open(os.path.join(home, "config"), encoding="utf-8") as handle:
+            own = handle.read()
+    for path, text in ((user, SSH_CONFIG_TOP + own), (system, SSH_CONFIG_SYSTEM)):
+        with open(path, "w", encoding="utf-8") as handle:
+            handle.write(text)
+        os.chmod(path, 0o600)
+    args = []
+    # Root's files look foreign-owned in the user namespace, and ssh rejects those it includes.
+    if os.path.isfile("/etc/ssh/ssh_config"):
+        args += ["--ro-bind", system, "/etc/ssh/ssh_config"]
+    if os.path.isdir(home):
+        args += ["--tmpfs", home, "--ro-bind", user, os.path.join(home, "config")]
+        for path in [os.path.join(home, "known_hosts"), *glob.glob(os.path.join(glob.escape(home), "*.pub"))]:
+            if os.path.isfile(path):
+                args += ["--ro-bind", os.path.realpath(path), path]
+        args += ["--remount-ro", home]
+    agent = os.environ.get("SSH_AUTH_SOCK")
+    if is_socket(agent):
+        unlock_ssh_keys(agent)
+        args += ["--bind", agent, SANDBOX_SSH_AGENT]
+        env["SSH_AUTH_SOCK"] = SANDBOX_SSH_AGENT
+    else:
+        print("pi sandbox: no ssh-agent (SSH_AUTH_SOCK): ssh has no keys in this session", file=sys.stderr)
+    return args
+
+
+def tmux_args(host_dir, env):
+    """The user's real tmux servers. A pane is a host shell, so this is a way out of the sandbox (ADR-018)."""
+    uid = os.getuid()
+    sockets = os.path.join(os.environ.get("TMUX_TMPDIR") or "/tmp", f"tmux-{uid}")
+    if not os.path.isdir(sockets):
+        return []
+    args = ["--bind", sockets, sockets]
+    # Files that the tmux skill exchanges with the shell in the pane.
+    for path in (f"/tmp/tmux-exec-state.{uid}", f"/tmp/tmux-window-challenge.{uid}"):
+        try:
+            os.mkdir(path, 0o700)
+        except FileExistsError:
+            pass
+        info = os.lstat(path)
+        if not stat.S_ISDIR(info.st_mode) or info.st_uid != uid:
+            raise Refuse(f"{path} is not a directory owned by you")
+        args += ["--bind", path, path]
+    for name in ("TMUX", "TMUX_PANE", "TMUX_TMPDIR"):
+        if os.environ.get(name):
+            env[name] = os.environ[name]
+    pgrep = shutil.which("pgrep")
+    if pgrep:
+        wrapper_dir = os.path.join(host_dir, "tmux-bin")
+        os.makedirs(wrapper_dir)
+        wrapper = os.path.join(wrapper_dir, "pgrep")
+        with open(wrapper, "w") as handle:
+            handle.write(PGREP_WRAPPER.replace("@SOCKETS@", shlex.quote(sockets)).replace("@PGREP@", pgrep))
+        os.chmod(wrapper, 0o755)
+        args += ["--ro-bind", wrapper_dir, SANDBOX_TMUX_BIN]
+        env["PATH"] = f"{SANDBOX_TMUX_BIN}:{env.get('PATH', '/usr/bin:/bin')}"
+    return args
+
+
 def clean_env(policy):
     allowed = policy.get("env") or []
     env = {
@@ -389,18 +518,20 @@ class Proxy(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
     def connect(self, host, port):
         """Connect to host:port if policy allows it; the checked address is the one dialled."""
         host = host.lower().rstrip(".")
-        if not (f"{host}:{port}" in self.hosts or (port in (80, 443) and host in self.hosts)):
+        any_host = f"*:{port}" in self.hosts  # also IP literals and private addresses
+        if not (any_host or f"{host}:{port}" in self.hosts or (port in (80, 443) and host in self.hosts)):
             raise PermissionError("host not in allowlist")
-        try:
-            socket.inet_aton(host)  # also catches 127.1, 0x7f000001 and friends
-            raise PermissionError("IP literals are refused")
-        except OSError as error:
-            if isinstance(error, PermissionError):
-                raise
-        if ":" in host:
-            raise PermissionError("IP literals are refused")
+        if not any_host:
+            try:
+                socket.inet_aton(host)  # also catches 127.1, 0x7f000001 and friends
+                raise PermissionError("IP literals are refused")
+            except OSError as error:
+                if isinstance(error, PermissionError):
+                    raise
+            if ":" in host:
+                raise PermissionError("IP literals are refused")
         infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
-        if host not in self.allow_private:
+        if not any_host and host not in self.allow_private:
             if not all(ipaddress.ip_address(i[4][0].split("%")[0]).is_global for i in infos):
                 raise PermissionError("host resolves to a non-public address")
         last = OSError("no address")
@@ -531,6 +662,11 @@ def main(command):
             filesystem += signing_setup(host_dir, env)
         else:
             print("pi sandbox: WARNING: signing is NOT enforced (policy signing.required=false); gpg stays hidden.", file=sys.stderr)
+        agents = policy.get("agents") or {}
+        if agents.get("ssh") and net["mode"] == "allowlist":
+            filesystem += ssh_args(host_dir, env)
+        if agents.get("tmux"):
+            filesystem += tmux_args(host_dir, env)
         filesystem += stub_args(policy, host_dir)  # after hide: mounted over the hidden file
         for directory in [*read_only_tmpfs, "/run"]:
             filesystem += ["--remount-ro", directory]

@@ -431,6 +431,10 @@ test-pi-sandbox: ## Run pi() sandbox tests (writes, secrets, network; fails if b
 	for t in tests/pi-sandbox/test-*.sh; do timeout 300 bash "$$t" </dev/null || failed="$$failed $$t"; done
 	if [ -n "$$failed" ]; then echo "FAILED:$$failed" >&2; exit 1; fi
 
+.PHONY: test-pi-sandbox-live
+test-pi-sandbox-live: ## Check your real ssh, gpg and tmux from inside the pi() sandbox (needs network; not in make test)
+	@bash tests/pi-sandbox/live-agents.sh
+
 .PHONY: test test-fast test-cd
 test: ## Run acceptance tests (usage: make test [FAST=1])
 	@echo "Running bash standards validation..."

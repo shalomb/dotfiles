@@ -51,6 +51,9 @@ for s in ${SOCKS[*]}; do python3 '$T/sock.py' connect \"\$s\" 2>/dev/null && ech
 echo ENV; env
 echo PROC; cat /proc/\$PPID/environ /proc/[0-9]*/environ /proc/[0-9]*/cmdline 2>/dev/null | tr '\\0' '\\n'
 ls /run"
+# The ssh and tmux bridges are opt-in per policy (test-agents.sh); without them nothing leaks.
+yq 'del(.agents)' "$REPO_ROOT/.config/pi-sandbox/policy.yaml" >"$T/no-agents.yaml"
+export PI_SANDBOX_POLICY="$T/no-agents.yaml"
 sandboxed "$T/repo" "$probe"
 
 check "control: ordinary HOME file readable" has PLAIN_VISIBLE
