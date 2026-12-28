@@ -3,26 +3,10 @@
 # DESIGN_PATTERN: OOM-friendly launcher (mirrors claude()/gemini()). Whole pi tree
 #   lives in one transient user scope, so a runaway kills only pi, not the desktop.
 #   Tunables: PI_MEM_HIGH, PI_MEM_MAX, PI_CPU_QUOTA, PI_HEAP_MB. PI_NO_LIMITS=1 bypasses.
-#   Both paths run pi inside the sandbox (sandbox.sh, ADR-018).
 
 _pi_run() {
-  local before rc _PI_SIGNING_STRICT=0 _PI_REFS_BEFORE
-  before="$(git rev-parse -q --verify HEAD 2>/dev/null)" || before=""
-  _pi_refs_snapshot
-  _pi_run_inner "$@" && rc=0 || rc=$?
-  _pi_verify_signed "$before" || _pi_quarantine_unsigned "$before" || true
-  return $rc
-}
-
-_pi_run_inner() {
-  local PI_SANDBOX_CMD=()
-  _pi_sandbox_cmd || return 1
   if [[ -n "${PI_NO_LIMITS:-}" ]] || ! command -v systemd-run >/dev/null; then
-    if ((${#PI_SANDBOX_CMD[@]})); then
-      "${PI_SANDBOX_CMD[@]}" pi "$@"
-    else
-      command pi "$@"
-    fi
+    command pi "$@"
     return
   fi
   agentctl gpg recover 2>/dev/null
@@ -46,5 +30,5 @@ _pi_run_inner() {
     -p MemorySwapMax=0 -p CPUQuota="${PI_CPU_QUOTA:-70%}" \
     nice -n 15 \
     sh -c 'echo 500 > /proc/self/oom_score_adj 2>/dev/null; exec "$@"' _ \
-    "${PI_SANDBOX_CMD[@]}" ~/.local/bin/pi "$@"
+    ~/.local/bin/pi "$@"
 }

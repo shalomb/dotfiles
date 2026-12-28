@@ -4,14 +4,13 @@
 #   Override: PI_PROFILE=work pi. Bare `pi` in a git main checkout offers a worktree
 #   chooser; inside a linked worktree it just launches. --no-resume skips the chooser.
 # ARCHITECTURE: PI_CODING_AGENT_DIR -> ~/.pi/profiles/<name> (own auth.json, rest
-#   symlinked to ~/.pi/agent). Logic lives in lib/pi/{profile,sandbox,launch,chooser}.sh.
-#   pi always runs sandboxed (bwrap, ADR-018); PI_SANDBOX=off opts out loudly.
+#   symlinked to ~/.pi/agent). Logic lives in lib/pi/{profile,launch,chooser}.sh.
 # DESIGN_PATTERN: pi() only orchestrates; launches in a subshell so env never leaks.
 
 export TE_PYTHON="${TE_PYTHON:-python3}" # TokenEconomizer spawns $TE_PYTHON
 
 _pi_lib="$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/../lib/pi"
-for _pi_f in profile sandbox launch chooser; do
+for _pi_f in profile launch chooser; do
   # shellcheck source=/dev/null
   source "$_pi_lib/$_pi_f.sh"
 done

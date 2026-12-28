@@ -157,5 +157,5 @@ def test_shipped_config_exports_every_tracked_bash_lib_file():
     tracked = subprocess.run(
         ["git", "ls-files", ".config/bash/lib"], cwd=repo, capture_output=True, text=True, check=True
     ).stdout.splitlines()
-    assert ".config/bash/lib/pi/sandbox.sh" in tracked
+    assert ".config/bash/lib/pi/launch.sh" in tracked
     assert [f for f in tracked if config.should_exclude_path(repo / f)] == []
