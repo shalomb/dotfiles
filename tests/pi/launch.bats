@@ -38,6 +38,15 @@ no_registry() { printf '#!/bin/bash\nexit 1\n' >"$BATS_TEST_TMPDIR/bin/pi-find";
   cd "$HOME/play"; pi x
   [ -z "${PI_CODING_AGENT_DIR:-}" ]
 }
+@test "launch is direct: a GitHub remote that cannot be asked does not stop pi" {
+  printf '#!/bin/bash\necho asked >>"%s"\nexit 1\n' "$BATS_TEST_TMPDIR/gh.log" >"$BATS_TEST_TMPDIR/bin/gh"
+  chmod +x "$BATS_TEST_TMPDIR/bin/gh"
+  git -C "$HOME/play/repo" remote add origin https://github.com/o/r.git
+  cd "$HOME/play/repo"
+  pi --foo
+  grep -q "|--foo" "$PI_LOG"
+  [ ! -e "$BATS_TEST_TMPDIR/gh.log" ]
+}
 @test "args => no chooser" {
   cd "$HOME/play/repo"; PI_FORCE_TTY=1 pi x
   [ ! -f "$BATS_TEST_TMPDIR/fzf.in" ]

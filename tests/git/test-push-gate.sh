@@ -1,7 +1,30 @@
 #!/bin/bash
 # Hard gate on the host: with the global hooks dir active, a push of unsigned commits is
-# refused, signed pushes work, and a repo's own hooks still run. Not run inside the sandbox.
-source "$(dirname "$0")/lib.sh"
+# refused, signed pushes work, and a repo's own hooks still run (ADR-018). Uses an isolated
+# HOME and a throwaway signing key.
+set -u
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd -P)"
+FAILS=0
+# check <name> <command...> : passes when the command succeeds
+check() { local name="$1"; shift; if "$@"; then echo "ok   - $name"; else echo "FAIL - $name"; FAILS=$((FAILS + 1)); fi; }
+finish() { ((FAILS == 0)) && { echo PASS; exit 0; }; echo "$FAILS failure(s)"; exit 1; }
+
+T="$(mktemp -d /tmp/pushgate.XXXXXX)" # short: gpg-agent sockets have a path limit
+cleanup() { gpgconf --kill gpg-agent 2>/dev/null; rm -rf "$T"; }
+trap cleanup EXIT
+export HOME="$T/home" GNUPGHOME="$T/gnupg" GIT_CONFIG_NOSYSTEM=1
+unset XDG_CONFIG_HOME GIT_DIR GIT_WORK_TREE
+mkdir -p "$HOME"; mkdir -m 700 "$GNUPGHOME"
+gpg -q --batch --pinentry-mode loopback --passphrase '' --quick-gen-key "t <t@t>" ed25519 sign never 2>/dev/null \
+  || { echo "FAIL: cannot create throwaway gpg key" >&2; exit 1; }
+SIGNKEY="$(gpg --list-secret-keys --with-colons 2>/dev/null | awk -F: '/^fpr/{print $10; exit}')"
+git init -q "$T/repo"
+git -C "$T/repo" config user.email t@t
+git -C "$T/repo" config user.name t
+git -C "$T/repo" config user.signingkey "$SIGNKEY"
+git -C "$T/repo" config commit.gpgsign true
+git -C "$T/repo" commit -q --allow-empty -m init
+
 HOOKS="$REPO_ROOT/.config/git/global-hooks"
 cat >"$T/gitconfig" <<CFG
 [core]
