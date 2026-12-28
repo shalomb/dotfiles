@@ -56,7 +56,7 @@ are hard for humans to parse.
 
 - `design-thinking` (`/grill-me`) **before** creative or design work.
 - `systematic-debugging` **before** proposing any fix.
-- `bart-adversarial-reviewer` (`/review`) **before** merging;
+- `reviewing-adversarially` (`/review`) **before** merging;
   `receiving-code-review` **before** acting on feedback.
 - `architecture-decision-records` for significant decisions.
 - Plans: `to-tickets` to slice, `todo-navigator` (`/next`) / `ralph-build-agent` to run.
