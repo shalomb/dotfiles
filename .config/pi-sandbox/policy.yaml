@@ -50,6 +50,9 @@ agents:
 read:
   - ~/.pi/agent/skills   # a link into /media
   - $PI_CODING_AGENT_DIR/skills
+  # Slash commands: extensions/ and prompts/ link to single files here. ".." applies
+  # after the skills link is followed, so this is commands/pi beside the real skills/.
+  - ~/.pi/agent/skills/../commands/pi
 
 # Unreadable inside the sandbox (globs allowed; missing paths are ignored).
 # This is a denylist: add every new credential location here.

@@ -1,5 +1,5 @@
 #!/bin/bash
-# Host agents (ADR-018): ssh through ssh-agent and the proxy, the real tmux server, readable skills.
+# Host agents (ADR-018): ssh through ssh-agent and the proxy, the real tmux server, readable skills and slash commands.
 source "$(dirname "$0")/lib.sh"
 SSHD="$(command -v sshd || echo /usr/sbin/sshd)"
 for tool in tmux ssh ssh-agent ssh-keygen "$SSHD"; do
@@ -31,6 +31,11 @@ sleep 1
 mkdir -p "$HOME/share/skills/demo" "$HOME/share/private"
 echo SKILL_VISIBLE >"$HOME/share/skills/demo/SKILL.md"; echo CANARY_share >"$HOME/share/private/x"
 ln -s "$HOME/share/skills" "$HOME/.pi/agent/skills"
+# Slash commands: per-file links into the skills repo's commands/pi, next to skills/
+mkdir -p "$HOME/share/commands/pi/extensions" "$HOME/share/commands/other" "$HOME/.pi/agent/extensions"
+echo COMMAND_VISIBLE >"$HOME/share/commands/pi/extensions/demo-command.ts"
+echo CANARY_share >"$HOME/share/commands/other/x"
+ln -s "$HOME/share/commands/pi/extensions/demo-command.ts" "$HOME/.pi/agent/extensions/demo-command.ts"
 
 yq ".network.hosts += [\"*:$PORT\"] | .hide += [\"~/share\"]" "$POLICY" >"$T/on.yaml"
 export PI_SANDBOX_POLICY="$T/on.yaml"
@@ -53,7 +58,9 @@ sleep 5 & pgrep -P \$\$ >/dev/null; echo \"own=\$?\"
 echo shared >/tmp/tmux-exec-state.$uid/pisb-test-\$\$ && echo STATE=\$\$
 cat ~/.pi/agent/skills/demo/SKILL.md
 echo x 2>/dev/null >~/.pi/agent/skills/demo/new && echo WROTE_SKILL
-cat ~/share/private/x
+cat ~/.pi/agent/extensions/demo-command.ts
+echo x 2>/dev/null >~/share/commands/pi/extensions/new && echo WROTE_COMMAND
+cat ~/share/private/x ~/share/commands/other/x
 true"
 line() { grep "^$1=" <<<"$OUT"; }
 check "probe ran" test $RC -eq 0
@@ -75,6 +82,8 @@ check "tmux-exec state files are shared with the pane" test "$(cat "$STATE" 2>/d
 rm -f "$STATE"
 check "skills on a hidden share are readable" has SKILL_VISIBLE
 check "skills are not writable" lacks WROTE_SKILL
+check "slash commands on a hidden share are readable" has COMMAND_VISIBLE
+check "slash commands are not writable" lacks WROTE_COMMAND
 check "the rest of the share stays hidden" lacks CANARY_share
 check "shipped policy: ssh to any host" test "$(yq '.network.hosts | contains(["*:22"])' "$POLICY")" = true
 
