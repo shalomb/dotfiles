@@ -42,4 +42,15 @@ unusable() { # <name>
 echo '{"userID":"CANARY_broken' >"$HOME/.claude.json"; unusable "malformed"
 echo '{"userID":"u","oauthAccount":{"accountUuid":{"t":"CANARY_nested"}}}' >"$HOME/.claude.json"; unusable "non-string field"
 rm "$HOME/.claude.json"; unusable "missing"
+# agent-skills state (/goal, todo, scratch notes, handoffs) lives in ~/.cache/agent-skills:
+# the skills must be able to create their directories there, and nowhere else in ~/.cache.
+mkdir -p "$HOME/.cache/agent-skills" "$HOME/.cache/other"
+sandboxed "$T/repo" "
+mkdir -p \"\$HOME/.cache/agent-skills/todos/some-repo/locks\" && echo x > \"\$HOME/.cache/agent-skills/todos/some-repo/locks/l\" && echo W_TODOS
+mkdir -p \"\$HOME/.cache/other/new\" && echo W_CACHE_OTHER
+true"
+check "agent-skills cache: directories can be created" has W_TODOS
+check "agent-skills cache: write reaches the host" test -f "$HOME/.cache/agent-skills/todos/some-repo/locks/l"
+check "sibling cache dir not writable" test ! -e "$HOME/.cache/other/new"
+
 finish
